@@ -1,16 +1,71 @@
-# Publish a release on GitHub (tag like v0.2.0) and this builds SoundSocket for Windows and Linux
-# and attaches the files to it. The in-app "Update" button downloads from these releases.
+# Makes a SoundSocket release with the Windows installer, the Linux .deb and the update files.
+#
+# Two ways to release:
+#  1. Automatic: change <Version> in src/SoundSocket/SoundSocket.csproj and push to main.
+#     If there's no release for that version yet, this builds and publishes one (tag v<version>).
+#  2. By hand: publish a release on GitHub; this builds the files and attaches them.
+#
+# The in-app "Update" button downloads from these releases.
 name: Release
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - src/SoundSocket/SoundSocket.csproj
+      - .github/workflows/release.yml
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      existing: ${{ steps.plan.outputs.existing }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REL_TAG: ${{ github.event.release.tag_name }}
+          REL_TITLE: ${{ github.event.release.name }}
+        run: |
+          valid() { [[ "$1" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; }
+          if [ "$EVENT" = "release" ]; then
+            TAG="$REL_TAG"
+            V="${TAG#v}"
+            if ! valid "$V"; then V="${REL_TITLE#v}"; V="${V#SoundSocket }"; V="${V#v}"; fi
+            if ! valid "$V"; then echo "::error::Couldn't find a version number. Use a tag like v0.2.0."; exit 1; fi
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            echo "existing=true" >> "$GITHUB_OUTPUT"
+          else
+            V="$(grep -oP '(?<=<Version>)[^<]+' src/SoundSocket/SoundSocket.csproj)"
+            if ! valid "$V"; then echo "::error::Bad <Version> in SoundSocket.csproj: $V"; exit 1; fi
+            TAG="v$V"
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+               || gh release view "$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release $TAG already exists. Nothing to do."
+              echo "go=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "go=true" >> "$GITHUB_OUTPUT"
+            fi
+            echo "existing=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Version $V, tag $TAG"
+
   build:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
     strategy:
       matrix:
         include:
@@ -19,25 +74,13 @@ jobs:
           - os: ubuntu-latest
             rid: linux-x64
     runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-
-      - name: Version from tag (or release title)
-        shell: bash
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-          TITLE: ${{ github.event.release.name }}
-        run: |
-          V="${TAG#v}"
-          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then V="${TITLE#v}"; V="${V#SoundSocket }"; V="${V#v}"; fi
-          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            echo "::error::Couldn't find a version number. Use a tag like v0.2.0."
-            exit 1
-          fi
-          echo "VERSION=$V" >> "$GITHUB_ENV"
 
       - name: Publish
         shell: bash
@@ -77,15 +120,23 @@ jobs:
           path: SoundSocket-*
 
   release:
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - name: Attach files to the release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          EXISTING: ${{ needs.plan.outputs.existing }}
+        run: |
+          if [ "$EXISTING" = "true" ]; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "SoundSocket v$VERSION" --generate-notes
+          fi
