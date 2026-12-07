@@ -9,7 +9,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>SoundSocket</AssemblyName>
     <RootNamespace>SoundSocket</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- COM interop (Windows audio) needs these left on -->
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
