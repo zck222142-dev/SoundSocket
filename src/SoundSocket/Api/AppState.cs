@@ -110,6 +110,7 @@ public sealed class AppState : IDisposable
             case HotkeyActions.ToggleMute:
             case HotkeyActions.ToggleMonitor:
             case HotkeyActions.ToggleLink:
+            case HotkeyActions.ToggleBypass:
                 var s = Settings;
                 if (action == HotkeyActions.ToggleLink)
                 {
@@ -121,6 +122,13 @@ public sealed class AppState : IDisposable
                 }
                 var node = s.Graph.Nodes.FirstOrDefault(n => n.Id == target);
                 if (node == null) return "That node doesn't exist anymore.";
+                if (action == HotkeyActions.ToggleBypass)
+                {
+                    if (!NodeTypes.IsEffect(node.Type)) return "That isn't a pedal.";
+                    node.Bypass = !node.Bypass;
+                    Update(s);
+                    return $"{node.Name}: {(node.Bypass ? "bypassed" : "on")}";
+                }
                 if (action == HotkeyActions.ToggleMute) node.Muted = !node.Muted;
                 else node.Monitor = !node.Monitor;
                 Update(s);

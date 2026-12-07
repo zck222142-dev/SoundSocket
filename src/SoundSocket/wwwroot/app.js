@@ -42,17 +42,24 @@ let side = null; // { kind: 'fx' | 'link' | 'settings', id }
 
 const NODE_W = 250;
 const TYPES = {
-  input:    { label: 'Mic / Input',     icon: '🎤', src: true },
-  loopback: { label: 'Speaker capture', icon: '🔊', src: true },
-  app:      { label: 'App audio',       icon: '🪟', src: true },
-  output:   { label: 'Output',          icon: '🎧', src: false },
-  recorder: { label: 'Recorder',        icon: '⏺', src: false },
+  input:      { label: 'Mic / Input',     icon: '🎤', kind: 'src' },
+  loopback:   { label: 'Speaker capture', icon: '🔊', kind: 'src' },
+  app:        { label: 'App audio',       icon: '🪟', kind: 'src' },
+  gate:       { label: 'Noise gate',      icon: '🚪', kind: 'fx' },
+  eq:         { label: 'Equalizer',       icon: '🎚', kind: 'fx' },
+  compressor: { label: 'Compressor',      icon: '🗜', kind: 'fx' },
+  limiter:    { label: 'Limiter',         icon: '🧱', kind: 'fx' },
+  output:     { label: 'Output',          icon: '🎧', kind: 'dst' },
+  recorder:   { label: 'Recorder',        icon: '⏺', kind: 'dst' },
 };
+const hasOut = type => !!TYPES[type] && TYPES[type].kind !== 'dst'; // socket on the right
+const hasIn = type => !!TYPES[type] && TYPES[type].kind !== 'src';  // socket on the left
 const ACTIONS = {
   record:  'Start/stop recording',
   restart: 'Restart audio engine',
   mute:    'Mute/unmute a node',
   monitor: 'Monitor on/off for a node',
+  bypass:  'Pedal on/bypass',
   link:    'Mute/unmute a wire',
 };
 const BAND_TYPES = { highpass: 'Low cut', lowshelf: 'Low shelf', peak: 'Peak', highshelf: 'High shelf', lowpass: 'High cut' };
@@ -61,6 +68,8 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const fmtDb = v => (v > 0 ? '+' : '') + (+v).toFixed(1) + ' dB';
 const fmtMs = v => (+v).toFixed(v < 10 ? 1 : 0) + ' ms';
 const fmtHz = v => v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : Math.round(v) + ' Hz';
+const shortHz = v => v >= 1000 ? +(v / 1000).toFixed(1) + 'k' : Math.round(v) + '';
+const fmtRatio = v => (+v).toFixed(1) + ':1';
 
 function toast(msg) {
   const t = $('#toast');
@@ -88,6 +97,7 @@ function defaultFx() {
     gate: { enabled: false, thresholdDb: -45, attackMs: 2, holdMs: 120, releaseMs: 150, rangeDb: -80 },
     eq: { enabled: false, bands: defaultBands() },
     compressor: { enabled: false, thresholdDb: -18, ratio: 3, attackMs: 10, releaseMs: 150, makeupDb: 0 },
+    limiter: { ceilingDb: -1, releaseMs: 80 },
   };
 }
 function defaultBands() {
@@ -126,7 +136,7 @@ function nodeEl(n) {
   const t = TYPES[n.type] || TYPES.input;
   const err = ST && ST.engine.errors[n.id];
   const div = el('div', {
-    class: `node ${t.src ? 'src' : 'dst'} ${sel && sel.kind === 'node' && sel.id === n.id ? 'selected' : ''} ${err ? 'error' : ''}`,
+    class: `node ${t.kind} ${t.kind === 'fx' && n.bypass ? 'bypassed' : ''} ${sel && sel.kind === 'node' && sel.id === n.id ? 'selected' : ''} ${err ? 'error' : ''}`,
     'data-id': n.id,
   });
   div.style.left = n.x + 'px';
@@ -143,42 +153,133 @@ function nodeEl(n) {
   head.addEventListener('mousedown', e => startDrag(e, n, div));
 
   const body = el('div', { class: 'node-body' });
-  const list = deviceList(n.type);
-  if (list) {
-    const s = el('select', { onchange: e => { n.deviceId = e.target.value || null; save(); } });
-    s.append(el('option', { value: '' }, n.type === 'app' ? '— pick an app —' : 'System default'));
-    let found = !n.deviceId;
-    for (const d of list) {
-      s.append(el('option', { value: d.id, selected: d.id === n.deviceId }, d.name + (d.isDefault ? ' (default)' : '')));
-      if (d.id === n.deviceId) found = true;
+  if (t.kind === 'fx') {
+    body.append(...pedalControls(n));
+  } else {
+    const list = deviceList(n.type);
+    if (list) {
+      const s = el('select', { onchange: e => { n.deviceId = e.target.value || null; save(); } });
+      s.append(el('option', { value: '' }, n.type === 'app' ? '— pick an app —' : 'System default'));
+      let found = !n.deviceId;
+      for (const d of list) {
+        s.append(el('option', { value: d.id, selected: d.id === n.deviceId }, d.name + (d.isDefault ? ' (default)' : '')));
+        if (d.id === n.deviceId) found = true;
+      }
+      if (!found) s.append(el('option', { value: n.deviceId, selected: true }, n.deviceId + ' (not found)'));
+      body.append(s);
     }
-    if (!found) s.append(el('option', { value: n.deviceId, selected: true }, n.deviceId + ' (not found)'));
-    body.append(s);
+    if (n.type === 'recorder') body.append(el('div', { class: 'note' }, 'Press Record to save what\'s wired in here.'));
+
+    const val = el('span', { class: 'val' }, fmtDb(n.gainDb));
+    const gain = el('input', {
+      type: 'range', min: -60, max: 12, step: 0.5, value: n.gainDb, title: 'Volume (double-click for 0 dB)',
+      oninput: e => { n.gainDb = +e.target.value; val.textContent = fmtDb(n.gainDb); save(); },
+      ondblclick: e => { n.gainDb = 0; e.target.value = 0; val.textContent = fmtDb(0); save(); },
+    });
+    body.append(el('div', { class: 'node-row' }, gain, val));
+
+    const row = el('div', { class: 'node-row' });
+    row.append(toggleBtn('Mute', 'mute', n.muted, v => n.muted = v));
+    if (t.kind === 'src' && S.monitorEnabled) row.append(toggleBtn('Monitor', '', n.monitor, v => n.monitor = v));
+    body.append(row);
   }
-  if (n.type === 'recorder') body.append(el('div', { class: 'note' }, 'Press Record to save what\'s wired in here.'));
-
-  const val = el('span', { class: 'val' }, fmtDb(n.gainDb));
-  const gain = el('input', {
-    type: 'range', min: -60, max: 12, step: 0.5, value: n.gainDb, title: 'Volume (double-click for 0 dB)',
-    oninput: e => { n.gainDb = +e.target.value; val.textContent = fmtDb(n.gainDb); save(); },
-    ondblclick: e => { n.gainDb = 0; e.target.value = 0; val.textContent = fmtDb(0); save(); },
-  });
-  body.append(el('div', { class: 'node-row' }, gain, val));
-
-  const row = el('div', { class: 'node-row' });
-  row.append(toggleBtn('Mute', 'mute', n.muted, v => n.muted = v));
-  if (t.src && S.monitorEnabled) row.append(toggleBtn('Monitor', '', n.monitor, v => n.monitor = v));
-  const fxOn = n.fx.gate.enabled || n.fx.eq.enabled || n.fx.compressor.enabled;
-  row.append(el('button', { class: `toggle fx ${fxOn ? 'on' : ''}`, onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Effects'));
-  body.append(row);
   body.append(el('div', { class: 'meter' }, el('i', { 'data-meter': n.id })));
   if (err) body.append(el('div', { class: 'node-err' }, '⚠ ' + err));
 
   div.append(head, body);
-  if (t.src) div.append(el('div', { class: 'port out', title: 'Drag to a destination', onmousedown: e => startWire(e, n) }));
-  else div.append(el('div', { class: 'port in', title: 'Drop a wire here' }));
+  if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: 'Drop a wire here' }));
+  if (hasOut(n.type)) div.append(el('div', { class: `port out ${t.kind === 'fx' ? 'fxport' : ''}`, title: 'Drag to a pedal or destination', onmousedown: e => startWire(e, n) }));
   div.addEventListener('mousedown', () => select('node', n.id));
   return div;
+}
+
+/** The knobs right on a pedal, plus its footswitch. "Edit" opens every setting. */
+function pedalControls(n) {
+  const f = n.fx;
+  const kids = [];
+  if (n.type === 'gate') kids.push(knob('Threshold', n, f.gate, 'thresholdDb', -80, 0, 1, fmtDb));
+  if (n.type === 'compressor') kids.push(
+    knob('Threshold', n, f.compressor, 'thresholdDb', -60, 0, 1, fmtDb),
+    knob('Ratio', n, f.compressor, 'ratio', 1, 20, 0.5, fmtRatio));
+  if (n.type === 'limiter') kids.push(knob('Ceiling', n, f.limiter, 'ceilingDb', -24, 0, 0.5, fmtDb));
+  if (n.type === 'eq') kids.push(eqMini(n));
+
+  const led = el('span', { class: `led ${n.bypass ? '' : 'on'}` });
+  const label = el('span', { class: 'label' }, n.bypass ? 'Bypassed' : 'On');
+  const sw = el('button', { class: 'footswitch', title: 'Footswitch: on / bypass' });
+  sw.onclick = e => {
+    e.stopPropagation();
+    n.bypass = !n.bypass;
+    led.classList.toggle('on', !n.bypass);
+    label.textContent = n.bypass ? 'Bypassed' : 'On';
+    sw.closest('.node').classList.toggle('bypassed', n.bypass);
+    save();
+    syncSide(n);
+  };
+  const foot = el('div', { class: 'foot' }, sw, led, label);
+  if (S.monitorEnabled) foot.append(toggleBtn('Monitor', '', n.monitor, v => n.monitor = v));
+  foot.append(el('button', { class: 'toggle', onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Edit'));
+  kids.push(foot);
+  return kids;
+}
+
+function knob(label, n, obj, key, min, max, step, fmt) {
+  const val = el('span', { class: 'val' }, fmt(obj[key]));
+  const inp = el('input', {
+    type: 'range', min, max, step, value: obj[key],
+    oninput: e => { obj[key] = +e.target.value; val.textContent = fmt(obj[key]); save(); syncSide(n); },
+  });
+  return el('div', { class: 'knob-row' }, el('span', {}, label), inp, val);
+}
+
+function eqMini(n) {
+  const row = el('div', { class: 'eq-mini' });
+  for (const b of n.fx.eq.bands) {
+    const isPass = b.type === 'highpass' || b.type === 'lowpass';
+    const col = el('div', { class: `b ${b.enabled ? '' : 'off'}` });
+    if (isPass) {
+      col.append(el('div', { class: 'cut' }, el('input', {
+        type: 'checkbox', checked: b.enabled, title: `${BAND_TYPES[b.type]} at ${fmtHz(b.freq)}`,
+        onchange: e => { b.enabled = e.target.checked; col.classList.toggle('off', !b.enabled); save(); syncSide(n); },
+      })));
+    } else {
+      const tip = () => `${BAND_TYPES[b.type]} ${fmtHz(b.freq)}: ${fmtDb(b.gainDb)} (double-click = 0)`;
+      col.append(el('input', {
+        type: 'range', min: -15, max: 15, step: 0.5, value: b.gainDb, title: tip(),
+        oninput: e => { b.gainDb = +e.target.value; e.target.title = tip(); save(); syncSide(n); },
+        ondblclick: e => { b.gainDb = 0; e.target.value = 0; e.target.title = tip(); save(); syncSide(n); },
+      }));
+    }
+    col.append(el('span', {}, isPass ? (b.type === 'highpass' ? 'cut' : 'hi') : shortHz(b.freq)));
+    row.append(col);
+  }
+  return row;
+}
+
+/** Keep the side panel in step when a knob on the pedal moves. */
+function syncSide(n) {
+  if (side && side.kind === 'fx' && side.id === n.id) renderSide();
+}
+
+/** Redraw one node (after its settings changed in the side panel). */
+function refreshNode(id) {
+  const old = document.querySelector(`.node[data-id="${id}"]`);
+  const n = nodeById(id);
+  if (old && n) old.replaceWith(nodeEl(n));
+}
+
+/** Can you get from "start" to "goal" by following wires? (Used to stop loops.) */
+function reaches(start, goal) {
+  const seen = new Set();
+  const stack = [start];
+  while (stack.length) {
+    const id = stack.pop();
+    if (id === goal) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const l of S.graph.links) if (l.from === id) stack.push(l.to);
+  }
+  return false;
 }
 
 function toggleBtn(label, cls, on, set) {
@@ -193,9 +294,9 @@ function addNode(type) {
   const same = S.graph.nodes.filter(n => n.type === type).length;
   const n = {
     id: uid(), type, name: t.label + (same ? ` ${same + 1}` : ''), deviceId: null,
-    x: Math.round(c.scrollLeft + (t.src ? 60 : 520) + Math.random() * 40),
+    x: Math.round(c.scrollLeft + ({ src: 60, fx: 340, dst: 620 })[t.kind] + Math.random() * 40),
     y: Math.round(c.scrollTop + 40 + Math.random() * 260),
-    gainDb: 0, muted: false, monitor: false, fx: defaultFx(),
+    gainDb: 0, muted: false, monitor: false, bypass: false, fx: defaultFx(),
   };
   S.graph.nodes.push(n);
   save();
@@ -288,7 +389,8 @@ function startWire(e, n) {
     if (!nodeDiv) return;
     const to = nodeById(nodeDiv.dataset.id);
     if (!to || to.id === n.id) return;
-    if (TYPES[to.type].src) { toast('Wires go from a source (🎤 🔊 🪟) to a destination (🎧 ⏺).'); return; }
+    if (!hasIn(to.type)) { toast('That one has no input. Wires go into pedals (🚪 🎚 🗜 🧱) or destinations (🎧 ⏺).'); return; }
+    if (reaches(to.id, n.id)) { toast('That would make a loop, so it wasn\'t connected.'); return; }
     if (S.graph.links.some(l => l.from === n.id && l.to === to.id)) return;
     const link = { id: uid(), from: n.id, to: to.id, gainDb: 0, muted: false };
     S.graph.links.push(link);
@@ -347,50 +449,71 @@ function section(title, obj, key, ...kids) {
 }
 
 function renderFx(body, n) {
-  const g = n.fx.gate, eq = n.fx.eq, c = n.fx.compressor;
-  body.append(section('Noise gate', g, 'enabled',
-    el('div', { class: 'note' }, 'Silences quiet background noise (fans, keyboard) between words.'),
-    slider('Threshold', g, 'thresholdDb', -80, 0, 1, fmtDb),
-    slider('Attack', g, 'attackMs', 0.1, 50, 0.1, fmtMs),
-    slider('Hold', g, 'holdMs', 0, 1000, 10, fmtMs),
-    slider('Release', g, 'releaseMs', 5, 2000, 5, fmtMs),
-    slider('Closed level', g, 'rangeDb', -80, 0, 1, v => v <= -80 ? 'silent' : fmtDb(v))));
+  const f = n.fx;
+  body.append(el('label', { class: 'check' },
+    el('input', { type: 'checkbox', checked: !n.bypass, onchange: e => { n.bypass = !e.target.checked; save(); refreshNode(n.id); } }),
+    'Pedal on (untick to bypass)'));
 
-  const bands = el('div', {});
-  eq.bands.forEach((b, i) => {
-    const isPass = b.type === 'highpass' || b.type === 'lowpass';
-    const gv = el('span', { class: 'val' }, isPass ? '' : fmtDb(b.gainDb));
-    bands.append(el('div', { class: 'band' },
-      el('label', { class: 'check', style: 'margin:0' },
-        el('input', { type: 'checkbox', checked: b.enabled, onchange: e => { b.enabled = e.target.checked; save(); } }),
-        BAND_TYPES[b.type] || b.type),
-      isPass
-        ? el('span', { class: 'note', style: 'margin:0' }, b.type === 'highpass' ? 'Removes rumble below' : 'Removes hiss above')
-        : el('input', { type: 'range', min: -15, max: 15, step: 0.5, value: b.gainDb, title: 'Double-click for 0 dB',
-            oninput: e => { b.gainDb = +e.target.value; gv.textContent = fmtDb(b.gainDb); save(); },
-            ondblclick: e => { b.gainDb = 0; e.target.value = 0; gv.textContent = fmtDb(0); save(); } }),
-      gv,
-      el('span', { class: 'note', style: 'margin:0' }, 'Freq / Q'),
-      el('span', {},
-        el('input', { type: 'number', min: 10, max: 20000, step: 1, value: Math.round(b.freq), title: 'Frequency (Hz)',
-          onchange: e => { b.freq = Math.min(20000, Math.max(10, +e.target.value || 1000)); save(); } }),
-        ' ',
-        el('input', { type: 'number', min: 0.1, max: 20, step: 0.1, value: b.q, title: 'Width (Q)',
-          onchange: e => { b.q = Math.min(20, Math.max(0.1, +e.target.value || 1)); save(); } })),
-      el('span', { class: 'val' }, fmtHz(b.freq))));
-  });
-  body.append(section('Equalizer', eq, 'enabled',
-    el('div', { class: 'note' }, 'Shape the tone. Low cut at 80 Hz is great for mics.'),
-    bands,
-    el('button', { class: 'btn small', onclick: () => { eq.bands = defaultBands(); save(); renderSide(); } }, 'Reset EQ')));
+  if (n.type === 'gate') {
+    const g = f.gate;
+    body.append(section('Noise gate', null, null,
+      el('div', { class: 'note' }, 'Silences quiet background noise (fans, keyboard) between words. Put it first in the chain.'),
+      slider('Threshold', g, 'thresholdDb', -80, 0, 1, fmtDb),
+      slider('Attack', g, 'attackMs', 0.1, 50, 0.1, fmtMs),
+      slider('Hold', g, 'holdMs', 0, 1000, 10, fmtMs),
+      slider('Release', g, 'releaseMs', 5, 2000, 5, fmtMs),
+      slider('Closed level', g, 'rangeDb', -80, 0, 1, v => v <= -80 ? 'silent' : fmtDb(v))));
+  }
 
-  body.append(section('Compressor', c, 'enabled',
-    el('div', { class: 'note' }, 'Evens out volume: loud parts get turned down.'),
-    slider('Threshold', c, 'thresholdDb', -60, 0, 1, fmtDb),
-    slider('Ratio', c, 'ratio', 1, 20, 0.5, v => (+v).toFixed(1) + ':1'),
-    slider('Attack', c, 'attackMs', 0.1, 100, 0.1, fmtMs),
-    slider('Release', c, 'releaseMs', 10, 2000, 10, fmtMs),
-    slider('Makeup', c, 'makeupDb', 0, 24, 0.5, fmtDb)));
+  if (n.type === 'eq') {
+    const eq = f.eq;
+    const bands = el('div', {});
+    eq.bands.forEach(b => {
+      const isPass = b.type === 'highpass' || b.type === 'lowpass';
+      const gv = el('span', { class: 'val' }, isPass ? '' : fmtDb(b.gainDb));
+      bands.append(el('div', { class: 'band' },
+        el('label', { class: 'check', style: 'margin:0' },
+          el('input', { type: 'checkbox', checked: b.enabled, onchange: e => { b.enabled = e.target.checked; save(); } }),
+          BAND_TYPES[b.type] || b.type),
+        isPass
+          ? el('span', { class: 'note', style: 'margin:0' }, b.type === 'highpass' ? 'Removes rumble below' : 'Removes hiss above')
+          : el('input', { type: 'range', min: -15, max: 15, step: 0.5, value: b.gainDb, title: 'Double-click for 0 dB',
+              oninput: e => { b.gainDb = +e.target.value; gv.textContent = fmtDb(b.gainDb); save(); },
+              ondblclick: e => { b.gainDb = 0; e.target.value = 0; gv.textContent = fmtDb(0); save(); refreshNode(n.id); } }),
+        gv,
+        el('span', { class: 'note', style: 'margin:0' }, 'Freq / Q'),
+        el('span', {},
+          el('input', { type: 'number', min: 10, max: 20000, step: 1, value: Math.round(b.freq), title: 'Frequency (Hz)',
+            onchange: e => { b.freq = Math.min(20000, Math.max(10, +e.target.value || 1000)); save(); } }),
+          ' ',
+          el('input', { type: 'number', min: 0.1, max: 20, step: 0.1, value: b.q, title: 'Width (Q)',
+            onchange: e => { b.q = Math.min(20, Math.max(0.1, +e.target.value || 1)); save(); } })),
+        el('span', { class: 'val' }, fmtHz(b.freq))));
+    });
+    body.append(section('Equalizer', null, null,
+      el('div', { class: 'note' }, 'Shape the tone. Low cut at 80 Hz is great for mics.'),
+      bands,
+      el('button', { class: 'btn small', onclick: () => { eq.bands = defaultBands(); save(); renderSide(); refreshNode(n.id); } }, 'Reset EQ')));
+  }
+
+  if (n.type === 'compressor') {
+    const c = f.compressor;
+    body.append(section('Compressor', null, null,
+      el('div', { class: 'note' }, 'Evens out volume: loud parts get turned down. Raise Makeup to bring the level back up.'),
+      slider('Threshold', c, 'thresholdDb', -60, 0, 1, fmtDb),
+      slider('Ratio', c, 'ratio', 1, 20, 0.5, fmtRatio),
+      slider('Attack', c, 'attackMs', 0.1, 100, 0.1, fmtMs),
+      slider('Release', c, 'releaseMs', 10, 2000, 10, fmtMs),
+      slider('Makeup', c, 'makeupDb', 0, 24, 0.5, fmtDb)));
+  }
+
+  if (n.type === 'limiter') {
+    const l = f.limiter;
+    body.append(section('Limiter', null, null,
+      el('div', { class: 'note' }, 'A brick wall: nothing gets louder than the ceiling. Put it last, before an output, to stop clipping and ear-blasting.'),
+      slider('Ceiling', l, 'ceilingDb', -24, 0, 0.5, fmtDb),
+      slider('Release', l, 'releaseMs', 5, 1000, 5, fmtMs)));
+  }
 }
 
 function renderLink(body, l) {
@@ -459,7 +582,8 @@ function renderSettings(body) {
   const hk = el('div', {});
   const targets = action => action === 'link'
     ? S.graph.links.map(l => ({ id: l.id, name: `${(nodeById(l.from) || {}).name} → ${(nodeById(l.to) || {}).name}` }))
-    : S.graph.nodes.filter(n => action !== 'monitor' || TYPES[n.type].src).map(n => ({ id: n.id, name: n.name }));
+    : S.graph.nodes.filter(n => action === 'monitor' ? hasOut(n.type) : action === 'bypass' ? TYPES[n.type].kind === 'fx' : true)
+        .map(n => ({ id: n.id, name: n.name }));
   S.hotkeys.forEach((b, i) => {
     const keys = el('input', { type: 'text', value: b.keys, readonly: true, title: 'Click, then press the keys', placeholder: 'Click, then press keys' });
     keys.addEventListener('keydown', e => {
@@ -472,7 +596,7 @@ function renderSettings(body) {
       ...Object.entries(ACTIONS).map(([k, v]) => el('option', { value: k, selected: k === b.action }, v)));
     const row = el('div', { class: 'hk' }, keys, act,
       el('button', { class: 'icon-btn', title: 'Remove', onclick: () => { S.hotkeys.splice(i, 1); save(); renderSide(); } }, '✕'));
-    if (['mute', 'monitor', 'link'].includes(b.action)) {
+    if (['mute', 'monitor', 'link', 'bypass'].includes(b.action)) {
       row.append(el('select', { class: 'target', onchange: e => { b.target = e.target.value || null; save(); } },
         el('option', { value: '' }, '— pick one —'),
         ...targets(b.action).map(t => el('option', { value: t.id, selected: t.id === b.target }, t.name))));
@@ -628,6 +752,7 @@ async function init() {
   $('#btn-settings').onclick = () => side && side.kind === 'settings' ? closeSide() : openSide('settings');
   $('#btn-update').onclick = applyUpdate;
   $('#side-close').onclick = closeSide;
+  $('#side-body').addEventListener('change', () => { if (side && side.kind === 'fx') refreshNode(side.id); });
   $('#canvas').addEventListener('mousedown', e => { if (e.target.id === 'canvas' || e.target.id === 'nodes' || e.target.id === 'wires') select(null); });
 
   document.addEventListener('keydown', async e => {

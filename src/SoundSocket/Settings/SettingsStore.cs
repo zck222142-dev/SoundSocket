@@ -50,6 +50,74 @@ public sealed class SettingsStore
         }
     }
 
+    /// <summary>True if you can get from "start" to "goal" by following links.</summary>
+    public static bool Reaches(IReadOnlyList<LinkConfig> links, string start, string goal)
+    {
+        var seen = new HashSet<string>();
+        var stack = new Stack<string>();
+        stack.Push(start);
+        while (stack.Count > 0)
+        {
+            var id = stack.Pop();
+            if (id == goal) return true;
+            if (!seen.Add(id)) continue;
+            foreach (var l in links) if (l.From == id) stack.Push(l.To);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Version 0.1 had effects built into each mic/output node. Turn any that were switched on
+    /// into pedal nodes wired in the same place, so nothing is lost.
+    /// </summary>
+    internal static void MigrateOldEffects(GraphConfig g)
+    {
+        foreach (var node in g.Nodes.ToList())
+        {
+            if (NodeTypes.IsEffect(node.Type)) continue;
+            var fx = node.Fx;
+            var chain = new List<NodeConfig>();
+            void Add(string type, string name)
+            {
+                var pedal = new NodeConfig
+                {
+                    Type = type,
+                    Name = $"{node.Name} {name}".Trim(),
+                    Fx = new FxConfig { Gate = fx.Gate, Eq = fx.Eq, Compressor = fx.Compressor },
+                };
+                chain.Add(pedal);
+            }
+            if (fx.Gate.Enabled) Add(NodeTypes.Gate, "Gate");
+            if (fx.Eq.Enabled) Add(NodeTypes.Eq, "EQ");
+            if (fx.Compressor.Enabled) Add(NodeTypes.Compressor, "Compressor");
+            fx.Gate.Enabled = fx.Eq.Enabled = fx.Compressor.Enabled = false;
+            if (chain.Count == 0) continue;
+
+            bool isSource = NodeTypes.IsSource(node.Type);
+            for (int i = 0; i < chain.Count; i++)
+            {
+                chain[i].X = isSource ? node.X + 290 * (i + 1) : node.X - 290 * (chain.Count - i);
+                chain[i].Y = node.Y + 40;
+                g.Nodes.Add(chain[i]);
+            }
+            for (int i = 0; i + 1 < chain.Count; i++)
+                g.Links.Add(new LinkConfig { From = chain[i].Id, To = chain[i + 1].Id });
+
+            if (isSource)
+            {
+                // mic → [pedals] → wherever the mic used to go
+                foreach (var l in g.Links.Where(l => l.From == node.Id).ToList()) l.From = chain[^1].Id;
+                g.Links.Add(new LinkConfig { From = node.Id, To = chain[0].Id });
+            }
+            else
+            {
+                // whatever went into the output → [pedals] → output
+                foreach (var l in g.Links.Where(l => l.To == node.Id).ToList()) l.To = chain[0].Id;
+                g.Links.Add(new LinkConfig { From = chain[^1].Id, To = node.Id });
+            }
+        }
+    }
+
     public static AppSettings Clone(AppSettings s) =>
         JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(s, Json), Json)!;
 
@@ -68,15 +136,25 @@ public sealed class SettingsStore
             n.Fx.Eq ??= new EqConfig();
             n.Fx.Eq.Bands ??= [];
             n.Fx.Compressor ??= new CompressorConfig();
+            n.Fx.Limiter ??= new LimiterConfig();
             n.Name ??= "";
         }
-        // Drop links that point at missing nodes or go the wrong way.
-        var nodes = s.Graph.Nodes.ToDictionary(n => n.Id);
-        s.Graph.Links = s.Graph.Links
-            .Where(l => nodes.TryGetValue(l.From, out var a) && nodes.TryGetValue(l.To, out var b)
-                        && NodeTypes.IsSource(a.Type) && NodeTypes.IsSink(b.Type))
-            .GroupBy(l => (l.From, l.To)).Select(g => g.First())
-            .ToList();
+        MigrateOldEffects(s.Graph);
+
+        // Drop links that point at missing nodes, go the wrong way, repeat, or make a loop.
+        var nodes = s.Graph.Nodes.GroupBy(n => n.Id).Select(g => g.First()).ToList();
+        s.Graph.Nodes = nodes;
+        var byId = nodes.ToDictionary(n => n.Id);
+        var kept = new List<LinkConfig>();
+        foreach (var l in s.Graph.Links.GroupBy(l => (l.From, l.To)).Select(g => g.First()))
+        {
+            if (l.From == l.To) continue;
+            if (!byId.TryGetValue(l.From, out var a) || !byId.TryGetValue(l.To, out var b)) continue;
+            if (!NodeTypes.HasOutput(a.Type) || !NodeTypes.HasInput(b.Type)) continue;
+            if (Reaches(kept, l.To, l.From)) continue; // would create a loop
+            kept.Add(l);
+        }
+        s.Graph.Links = kept;
         if (s.Port is < 1024 or > 65535) s.Port = 8417;
         return s;
     }

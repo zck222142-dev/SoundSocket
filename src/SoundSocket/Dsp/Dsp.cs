@@ -221,28 +221,69 @@ public sealed class Compressor
     }
 }
 
-/// <summary>The fixed effect order every node has: gate, then EQ, then compressor.</summary>
-public sealed class FxChain
+/// <summary>Limiter: a brick wall. Nothing gets louder than the ceiling, so no clipping.</summary>
+public sealed class Limiter
 {
-    private readonly NoiseGate _gate = new();
-    private readonly Equalizer _eq = new();
-    private readonly Compressor _comp = new();
-    private volatile bool _gateOn, _eqOn, _compOn;
+    private float _ceiling = 0.89f, _release;
+    private float _env;
 
-    public void Update(FxConfig cfg)
+    public Limiter() => Update(new LimiterConfig());
+
+    public void Update(LimiterConfig c)
     {
-        _gate.Update(cfg.Gate);
-        _eq.Update(cfg.Eq);
-        _comp.Update(cfg.Compressor);
-        _gateOn = cfg.Gate.Enabled;
-        _eqOn = cfg.Eq.Enabled;
-        _compOn = cfg.Compressor.Enabled;
+        _ceiling = Db.ToGain(Math.Min(0, c.CeilingDb));
+        _release = Db.TimeCoef(Math.Max(1, c.ReleaseMs));
     }
 
     public void Process(Span<float> x)
     {
-        if (_gateOn) _gate.Process(x);
-        if (_eqOn) _eq.Process(x);
-        if (_compOn) _comp.Process(x);
+        for (int i = 0; i + 1 < x.Length; i += 2)
+        {
+            float level = Math.Max(Math.Abs(x[i]), Math.Abs(x[i + 1]));
+            _env = level > _env ? level : _env * _release + level * (1 - _release);
+            float g = _env > _ceiling ? _ceiling / _env : 1f;
+            x[i] = Math.Clamp(x[i] * g, -_ceiling, _ceiling);
+            x[i + 1] = Math.Clamp(x[i + 1] * g, -_ceiling, _ceiling);
+        }
+    }
+}
+
+/// <summary>One effect pedal. Which effect it runs depends on the node type.</summary>
+public sealed class PedalProcessor
+{
+    private readonly string _type;
+    private readonly NoiseGate? _gate;
+    private readonly Equalizer? _eq;
+    private readonly Compressor? _comp;
+    private readonly Limiter? _limiter;
+
+    public PedalProcessor(string type)
+    {
+        _type = type;
+        switch (type)
+        {
+            case NodeTypes.Gate: _gate = new NoiseGate(); break;
+            case NodeTypes.Eq: _eq = new Equalizer(); break;
+            case NodeTypes.Compressor: _comp = new Compressor(); break;
+            case NodeTypes.Limiter: _limiter = new Limiter(); break;
+        }
+    }
+
+    public string Type => _type;
+
+    public void Update(FxConfig cfg)
+    {
+        _gate?.Update(cfg.Gate);
+        _eq?.Update(cfg.Eq);
+        _comp?.Update(cfg.Compressor);
+        _limiter?.Update(cfg.Limiter);
+    }
+
+    public void Process(Span<float> x)
+    {
+        _gate?.Process(x);
+        _eq?.Process(x);
+        _comp?.Process(x);
+        _limiter?.Process(x);
     }
 }

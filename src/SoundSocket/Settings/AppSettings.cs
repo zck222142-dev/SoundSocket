@@ -48,14 +48,30 @@ public sealed class GraphConfig
 
 public static class NodeTypes
 {
+    // Sources (wire out only)
     public const string Input = "input";       // microphone / line in
     public const string Loopback = "loopback"; // everything playing on an output
     public const string App = "app";           // one app's audio (Windows 11)
+
+    // Effect pedals (wire in and wire out)
+    public const string Gate = "gate";
+    public const string Eq = "eq";
+    public const string Compressor = "compressor";
+    public const string Limiter = "limiter";
+
+    // Destinations (wire in only)
     public const string Output = "output";     // speakers / headphones / any output
     public const string Recorder = "recorder"; // writes a .wav file
 
     public static bool IsSource(string type) => type is Input or Loopback or App;
+    public static bool IsEffect(string type) => type is Gate or Eq or Compressor or Limiter;
     public static bool IsSink(string type) => type is Output or Recorder;
+
+    /// <summary>Has a socket on the right (wires can start here).</summary>
+    public static bool HasOutput(string type) => IsSource(type) || IsEffect(type);
+
+    /// <summary>Has a socket on the left (wires can end here).</summary>
+    public static bool HasInput(string type) => IsEffect(type) || IsSink(type);
 }
 
 public sealed class NodeConfig
@@ -70,6 +86,9 @@ public sealed class NodeConfig
     public double GainDb { get; set; }
     public bool Muted { get; set; }
     public bool Monitor { get; set; }
+    /// <summary>Effect pedals only: footswitch off = audio passes through untouched.</summary>
+    public bool Bypass { get; set; }
+    /// <summary>Effect pedals only: the pedal's settings (only the part matching its type is used).</summary>
     public FxConfig Fx { get; set; } = new();
 }
 
@@ -87,6 +106,14 @@ public sealed class FxConfig
     public GateConfig Gate { get; set; } = new();
     public EqConfig Eq { get; set; } = new();
     public CompressorConfig Compressor { get; set; } = new();
+    public LimiterConfig Limiter { get; set; } = new();
+}
+
+public sealed class LimiterConfig
+{
+    /// <summary>Audio never goes louder than this.</summary>
+    public double CeilingDb { get; set; } = -1;
+    public double ReleaseMs { get; set; } = 80;
 }
 
 public sealed class GateConfig
@@ -158,4 +185,5 @@ public static class HotkeyActions
     public const string ToggleMute = "mute";        // target = node id
     public const string ToggleMonitor = "monitor";  // target = node id
     public const string ToggleLink = "link";        // target = link id
+    public const string ToggleBypass = "bypass";    // target = pedal node id
 }

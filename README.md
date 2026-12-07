@@ -1,6 +1,6 @@
 # SoundSocket
 
-Send any audio anywhere on your PC. SoundSocket takes sound from any input (a mic, everything playing on a speaker, or a single app) and sends it to any output, with a noise gate, equalizer and compressor on every node.
+Send any audio anywhere on your PC. SoundSocket takes sound from any input (a mic, everything playing on a speaker, or a single app) and sends it to any output, with effect pedals (noise gate, equalizer, compressor, limiter) you plug in between them like a guitar rig.
 
 It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's own audio systems. You don't need to install any drivers.
 
@@ -8,11 +8,11 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
 
 - **Node graph routing**: drag wires from sources to destinations. One source can go to many outputs, and many sources can mix into one.
 - **Sources**: microphones and line-ins, **speaker capture** (everything playing on an output), and **app audio** (just one app, Windows 11).
-- **Effects on every node**: noise gate, 6-band equalizer (with low cut), compressor, volume, mute.
+- **Effect pedals**: noise gate, 6-band equalizer (with low cut), compressor and limiter. Each one is its own node with a wire in, a wire out and a footswitch. Chain them like `Mic → Gate → EQ → Compressor → Headphones`, split one chain to several outputs, or wire several sources into one pedal to mix them.
 - **Recorder**: add a Recorder node, wire things into it, press Record. Saves `.wav` files.
 - **Audio monitoring** (optional): hear any source in your headphones with one button.
 - **Restart audio engine** button and hotkey. The engine also restarts by itself when a device is unplugged or plugged back in.
-- **Hotkeys** for record, restart engine, mute/unmute a node or wire, and monitor on/off. On Windows they work everywhere, even in games.
+- **Hotkeys** for record, restart engine, mute/unmute a node or wire, pedal on/bypass, and monitor on/off. On Windows they work everywhere, even in games.
 - **Start with your computer** (optional), quietly in the background.
 - **Custom virtual devices** (Linux): make new "SoundSocket" outputs and mics that other apps (Discord, OBS…) can pick.
 - **One-press updates** from inside the app.
@@ -39,7 +39,7 @@ The window is a page that SoundSocket serves only on your own PC (`http://127.0.
 1. Click a source on the left (for example **Mic / Input**) and a destination (for example **Output**).
 2. Pick the device in each node's dropdown.
 3. Drag from the teal dot on the source to the destination.
-4. Click **Effects** on a node to set the gate, EQ and compressor. Click a wire to change its volume.
+4. To add effects, drop pedals from the left panel between them: drag source → pedal → pedal → destination. Turn the knobs right on the pedal, click **Edit** for every setting, and press the footswitch to bypass it. Click a wire to change its volume.
 
 ### Updating
 

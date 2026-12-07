@@ -32,25 +32,40 @@ internal sealed class Meter
     }
 }
 
+/// <summary>Something audio can be pushed into.</summary>
+internal interface IPushTarget
+{
+    /// <summary>Receives a block of audio. Must not change the block (it may be shared).</summary>
+    void Push(ReadOnlySpan<float> block);
+}
+
+/// <summary>A wire. Its volume/mute can change live.</summary>
+internal abstract class EdgeRt
+{
+    public readonly string Id;
+    public volatile float Gain = 1;
+    public volatile bool Muted;
+    protected EdgeRt(string id) => Id = id;
+}
+
 /// <summary>
-/// One wire from a source to a sink. Has its own buffer because the source and the sink
-/// run on different devices (different clocks).
+/// A wire into something with its own clock (an output device, a recorder, or a pedal that mixes
+/// several wires). Has a buffer because the two sides run on different clocks.
 /// </summary>
-internal sealed class LinkRt
+internal sealed class LinkRt : EdgeRt, IPushTarget
 {
     // Keep about 30 ms queued. If the buffer drifts too full (output device slower than input)
     // we skip ahead; if it runs dry we wait until it's refilled.
     private const int TargetSamples = AudioFormat.SampleRate * AudioFormat.Channels * 30 / 1000;
 
-    public readonly string Id;
     public readonly RingBuffer Buffer = new(AudioFormat.SampleRate * AudioFormat.Channels / 2); // ~0.7 s
-    public volatile float Gain = 1;
-    public volatile bool Muted;
     private bool _primed;
 
-    public LinkRt(string id) => Id = id;
+    public LinkRt(string id) : base(id) { }
 
-    /// <summary>Called by the sink's thread. Adds this link's audio into the mix.</summary>
+    public void Push(ReadOnlySpan<float> block) => Buffer.Write(block);
+
+    /// <summary>Called by the receiving side's thread. Adds this wire's audio into the mix.</summary>
     public void MixInto(Span<float> mix, float[] scratch)
     {
         int need = mix.Length;
@@ -80,12 +95,30 @@ internal sealed class LinkRt
     }
 }
 
+/// <summary>A wire into a pedal that has only this one wire coming in: no buffer, runs right away.</summary>
+internal sealed class InlineEdge : EdgeRt, IPushTarget
+{
+    private readonly EffectRt _target;
+    private float[] _tmp = new float[8192];
+
+    public InlineEdge(string id, EffectRt target) : base(id) => _target = target;
+
+    public void Push(ReadOnlySpan<float> block)
+    {
+        float g = Muted ? 0f : Gain;
+        if (g == 1f) { _target.Push(block); return; }
+        if (_tmp.Length < block.Length) _tmp = new float[block.Length * 2];
+        var t = _tmp.AsSpan(0, block.Length);
+        for (int i = 0; i < t.Length; i++) t[i] = block[i] * g;
+        _target.Push(t);
+    }
+}
+
 internal sealed class SourceRt
 {
     public readonly NodeConfig Node;
-    public readonly FxChain Fx = new();
     public readonly Meter Meter = new();
-    public LinkRt[] Links = [];
+    public IPushTarget[] Outputs = [];
     public IAudioStream? Stream;
     public volatile float Gain = 1;
     public volatile bool Muted;
@@ -99,20 +132,62 @@ internal sealed class SourceRt
         var w = _work.AsSpan(0, data.Length);
         data.CopyTo(w);
 
-        Fx.Process(w);
         float g = Muted ? 0f : Gain;
         if (g != 1f) for (int i = 0; i < w.Length; i++) w[i] *= g;
         Meter.Feed(w);
 
-        var links = Links;
-        for (int i = 0; i < links.Length; i++) links[i].Buffer.Write(w);
+        var outs = Outputs;
+        for (int i = 0; i < outs.Length; i++) outs[i].Push(w);
+    }
+}
+
+/// <summary>An effect pedal node.</summary>
+internal sealed class EffectRt : IPushTarget
+{
+    public readonly NodeConfig Node;
+    public readonly PedalProcessor Pedal;
+    public readonly Meter Meter = new();
+    public IPushTarget[] Outputs = [];
+    public volatile bool Bypass;
+
+    // Only for pedals with 2+ wires in: they mix their inputs on their own clock.
+    public LinkRt[] Inputs = [];
+    public IAudioStream? Pump;
+
+    private float[] _work = new float[8192];
+    private float[] _scratch = new float[8192];
+
+    public EffectRt(NodeConfig node)
+    {
+        Node = node;
+        Pedal = new PedalProcessor(node.Type);
+    }
+
+    public void Push(ReadOnlySpan<float> block)
+    {
+        if (_work.Length < block.Length) _work = new float[block.Length * 2];
+        var w = _work.AsSpan(0, block.Length);
+        block.CopyTo(w);
+        if (!Bypass) Pedal.Process(w);
+        Meter.Feed(w);
+        var outs = Outputs;
+        for (int i = 0; i < outs.Length; i++) outs[i].Push(w);
+    }
+
+    /// <summary>Clock tick for mixing pedals: mix all wires in, then process.</summary>
+    public void PumpFill(Span<float> buf)
+    {
+        buf.Clear();
+        if (_scratch.Length < buf.Length) _scratch = new float[buf.Length * 2];
+        var inputs = Inputs;
+        for (int i = 0; i < inputs.Length; i++) inputs[i].MixInto(buf, _scratch);
+        Push(buf);
     }
 }
 
 internal sealed class SinkRt
 {
     public readonly NodeConfig Node;
-    public readonly FxChain Fx = new();
     public readonly Meter Meter = new();
     public LinkRt[] Links = [];
     public IAudioStream? Stream;
@@ -130,17 +205,20 @@ internal sealed class SinkRt
         var links = Links;
         for (int i = 0; i < links.Length; i++) links[i].MixInto(output, _scratch);
 
-        Fx.Process(output);
         float g = Muted ? 0f : Gain;
         if (g != 1f) for (int i = 0; i < output.Length; i++) output[i] *= g;
         Meter.Feed(output);
     }
 }
 
-/// <summary>A "device" that writes to .wav files. Paces itself with a clock.</summary>
-internal sealed class RecorderStream : IAudioStream
+/// <summary>
+/// A "device" driven by a clock instead of hardware. Used by Recorder nodes (which also write
+/// .wav files) and by pedals that mix several wires.
+/// </summary>
+internal sealed class ClockedStream : IAudioStream
 {
     private readonly RenderCallback _callback;
+    private readonly string _name;
     private readonly object _lock = new();
     private Thread? _thread;
     private volatile bool _run;
@@ -148,14 +226,18 @@ internal sealed class RecorderStream : IAudioStream
 
     public event Action<Exception>? Faulted;
 
-    public RecorderStream(RenderCallback callback) => _callback = callback;
+    public ClockedStream(RenderCallback callback, string name)
+    {
+        _callback = callback;
+        _name = name;
+    }
 
     public bool IsRecording { get { lock (_lock) return _wav != null; } }
 
     public void Start()
     {
         _run = true;
-        _thread = new Thread(Pump) { IsBackground = true, Name = "SoundSocket recorder" };
+        _thread = new Thread(Pump) { IsBackground = true, Name = _name, Priority = ThreadPriority.AboveNormal };
         _thread.Start();
     }
 
@@ -183,7 +265,7 @@ internal sealed class RecorderStream : IAudioStream
         {
             while (_run)
             {
-                Thread.Sleep(5);
+                Thread.Sleep(2);
                 long due = (long)(clock.Elapsed.TotalSeconds * AudioFormat.SampleRate) - framesDone;
                 // If the PC stalled for a long time, don't try to catch up more than 1 second.
                 if (due > AudioFormat.SampleRate) { framesDone += due - AudioFormat.SampleRate; due = AudioFormat.SampleRate; }
@@ -212,8 +294,8 @@ internal sealed class RecorderStream : IAudioStream
 }
 
 /// <summary>
-/// The audio engine. Turns the saved graph into live audio streams.
-/// Changing volumes/effects is instant; changing wires or devices rebuilds the engine.
+/// The audio engine. Turns the saved graph into live audio.
+/// Changing volumes/effect settings is instant; changing wires or devices rebuilds the engine.
 /// </summary>
 public sealed class AudioEngine : IDisposable
 {
@@ -223,8 +305,9 @@ public sealed class AudioEngine : IDisposable
     private readonly object _lock = new();
     private readonly ConcurrentDictionary<string, string> _nodeErrors = new();
     private List<SourceRt> _sources = [];
+    private List<EffectRt> _effects = [];
     private List<SinkRt> _sinks = [];
-    private Dictionary<string, LinkRt> _links = [];
+    private Dictionary<string, EdgeRt> _edges = [];
     private Dictionary<string, LinkRt> _monitorLinks = [];
     private string _topology = "";
     private string _recordingsDir = AppPaths.DefaultRecordingsDir;
@@ -285,7 +368,7 @@ public sealed class AudioEngine : IDisposable
 
     public bool HasRecorder
     {
-        get { lock (_lock) return _sinks.Any(s => s.Stream is RecorderStream); }
+        get { lock (_lock) return _sinks.Any(s => s.Node.Type == NodeTypes.Recorder && s.Stream != null); }
     }
 
     public Dictionary<string, float> ReadMeters()
@@ -294,6 +377,7 @@ public sealed class AudioEngine : IDisposable
         lock (_lock)
         {
             foreach (var s in _sources) d[s.Node.Id] = s.Meter.Take();
+            foreach (var e in _effects) d[e.Node.Id] = e.Meter.Take();
             foreach (var s in _sinks) if (s.Node.Id != MonitorSinkId) d[s.Node.Id] = s.Meter.Take();
         }
         return d;
@@ -304,7 +388,7 @@ public sealed class AudioEngine : IDisposable
         static string Dev(string? id) => BackendFactory.IsDefault(id) ? "default" : id!;
         var parts = new List<string>();
         foreach (var n in s.Graph.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal))
-            parts.Add($"n:{n.Id}|{n.Type}|{Dev(n.DeviceId)}");
+            parts.Add($"n:{n.Id}|{n.Type}|{(NodeTypes.IsEffect(n.Type) ? "" : Dev(n.DeviceId))}");
         foreach (var l in s.Graph.Links.OrderBy(l => l.Id, StringComparer.Ordinal))
             parts.Add($"l:{l.Id}|{l.From}>{l.To}");
         parts.Add($"m:{s.MonitorEnabled}|{Dev(s.MonitorDeviceId)}");
@@ -318,48 +402,79 @@ public sealed class AudioEngine : IDisposable
         _recordingsDir = string.IsNullOrWhiteSpace(s.RecordingsFolder) ? AppPaths.DefaultRecordingsDir : s.RecordingsFolder!;
 
         var sources = new Dictionary<string, SourceRt>();
+        var effects = new Dictionary<string, EffectRt>();
         var sinks = new Dictionary<string, SinkRt>();
         foreach (var n in s.Graph.Nodes)
         {
             if (NodeTypes.IsSource(n.Type)) sources[n.Id] = new SourceRt(n);
+            else if (NodeTypes.IsEffect(n.Type)) effects[n.Id] = new EffectRt(n);
             else if (NodeTypes.IsSink(n.Type)) sinks[n.Id] = new SinkRt(n);
         }
 
-        var srcLinks = sources.Keys.ToDictionary(k => k, _ => new List<LinkRt>());
+        // Pedals with 2+ wires in mix them on their own clock ("mixing pedals").
+        var wiresIn = s.Graph.Links.GroupBy(l => l.To).ToDictionary(g => g.Key, g => g.Count());
+        bool IsMixing(string id) => wiresIn.TryGetValue(id, out var c) && c >= 2;
+
+        var outputs = new Dictionary<string, List<IPushTarget>>();
+        foreach (var id in sources.Keys.Concat(effects.Keys)) outputs[id] = [];
         var sinkLinks = sinks.Keys.ToDictionary(k => k, _ => new List<LinkRt>());
-        _links = [];
+        var mixInputs = effects.Keys.ToDictionary(k => k, _ => new List<LinkRt>());
+        _edges = [];
+
         foreach (var l in s.Graph.Links)
         {
-            if (!sources.ContainsKey(l.From) || !sinks.ContainsKey(l.To)) continue;
-            var lr = new LinkRt(l.Id);
-            srcLinks[l.From].Add(lr);
-            sinkLinks[l.To].Add(lr);
-            _links[l.Id] = lr;
+            if (!outputs.TryGetValue(l.From, out var outList)) continue;
+            if (sinks.ContainsKey(l.To))
+            {
+                var lr = new LinkRt(l.Id);
+                outList.Add(lr);
+                sinkLinks[l.To].Add(lr);
+                _edges[l.Id] = lr;
+            }
+            else if (effects.TryGetValue(l.To, out var fx))
+            {
+                if (IsMixing(l.To))
+                {
+                    var lr = new LinkRt(l.Id);
+                    outList.Add(lr);
+                    mixInputs[l.To].Add(lr);
+                    _edges[l.Id] = lr;
+                }
+                else
+                {
+                    var e = new InlineEdge(l.Id, fx);
+                    outList.Add(e);
+                    _edges[l.Id] = e;
+                }
+            }
         }
 
-        // Optional monitoring: a hidden output with a (muted unless "Monitor" is on) wire from every source.
+        // Optional monitoring: a hidden output with a wire (muted unless "Monitor" is on)
+        // from every source and pedal, so you can hear any point in the chain.
         _monitorLinks = [];
-        if (s.MonitorEnabled && sources.Count > 0)
+        if (s.MonitorEnabled && outputs.Count > 0)
         {
             var mon = new SinkRt(new NodeConfig { Id = MonitorSinkId, Type = NodeTypes.Output, DeviceId = s.MonitorDeviceId, Name = "Monitor" });
             sinks[MonitorSinkId] = mon;
             sinkLinks[MonitorSinkId] = [];
-            foreach (var src in sources.Values)
+            foreach (var id in outputs.Keys)
             {
-                var lr = new LinkRt("mon:" + src.Node.Id);
-                srcLinks[src.Node.Id].Add(lr);
+                var lr = new LinkRt("mon:" + id);
+                outputs[id].Add(lr);
                 sinkLinks[MonitorSinkId].Add(lr);
-                _monitorLinks[src.Node.Id] = lr;
+                _monitorLinks[id] = lr;
             }
         }
 
-        foreach (var (id, src) in sources) src.Links = srcLinks[id].ToArray();
+        foreach (var (id, src) in sources) src.Outputs = outputs[id].ToArray();
+        foreach (var (id, fx) in effects) { fx.Outputs = outputs[id].ToArray(); fx.Inputs = mixInputs[id].ToArray(); }
         foreach (var (id, sink) in sinks) sink.Links = sinkLinks[id].ToArray();
         _sources = sources.Values.ToList();
+        _effects = effects.Values.ToList();
         _sinks = sinks.Values.ToList();
         UpdateLiveLocked(s);
 
-        // Open outputs first so nothing is lost, then the inputs.
+        // Open outputs first so nothing is lost, then mixing pedals, then the inputs.
         foreach (var sink in _sinks)
         {
             var id = sink.Node.Id;
@@ -367,7 +482,7 @@ public sealed class AudioEngine : IDisposable
             try
             {
                 stream = sink.Node.Type == NodeTypes.Recorder
-                    ? new RecorderStream(sink.Fill)
+                    ? new ClockedStream(sink.Fill, "SoundSocket recorder")
                     : _backend.OpenRender(sink.Node.DeviceId, sink.Fill);
                 stream.Faulted += e => OnFault(id, e);
                 stream.Start();
@@ -378,6 +493,15 @@ public sealed class AudioEngine : IDisposable
                 stream?.Dispose();
                 SetError(id, e);
             }
+        }
+
+        foreach (var fx in _effects.Where(f => f.Inputs.Length > 0))
+        {
+            var pump = new ClockedStream(fx.PumpFill, "SoundSocket mixing pedal");
+            var id = fx.Node.Id;
+            pump.Faulted += e => OnFault(id, e);
+            pump.Start();
+            fx.Pump = pump;
         }
 
         foreach (var src in _sources)
@@ -412,7 +536,7 @@ public sealed class AudioEngine : IDisposable
         _topology = Topology(s);
         Running = true;
         if (IsRecording) StartRecordingLocked();
-        Log.Info($"Engine started: {_sources.Count} sources, {_sinks.Count} outputs, {_links.Count} wires, {_nodeErrors.Count} problems.");
+        Log.Info($"Engine started: {_sources.Count} sources, {_effects.Count} pedals, {_sinks.Count} outputs, {_edges.Count} wires, {_nodeErrors.Count} problems.");
     }
 
     private void UpdateLiveLocked(AppSettings s)
@@ -423,21 +547,26 @@ public sealed class AudioEngine : IDisposable
             if (!nodes.TryGetValue(src.Node.Id, out var n)) continue;
             src.Gain = Db.ToGain(n.GainDb);
             src.Muted = n.Muted;
-            src.Fx.Update(n.Fx);
-            if (_monitorLinks.TryGetValue(n.Id, out var mon)) mon.Muted = !n.Monitor;
+        }
+        foreach (var fx in _effects)
+        {
+            if (!nodes.TryGetValue(fx.Node.Id, out var n)) continue;
+            fx.Pedal.Update(n.Fx);
+            fx.Bypass = n.Bypass;
         }
         foreach (var sink in _sinks)
         {
             if (!nodes.TryGetValue(sink.Node.Id, out var n)) continue;
             sink.Gain = Db.ToGain(n.GainDb);
             sink.Muted = n.Muted;
-            sink.Fx.Update(n.Fx);
         }
+        foreach (var (id, mon) in _monitorLinks)
+            mon.Muted = !(nodes.TryGetValue(id, out var n) && n.Monitor);
         foreach (var l in s.Graph.Links)
         {
-            if (!_links.TryGetValue(l.Id, out var lr)) continue;
-            lr.Gain = Db.ToGain(l.GainDb);
-            lr.Muted = l.Muted;
+            if (!_edges.TryGetValue(l.Id, out var e)) continue;
+            e.Gain = Db.ToGain(l.GainDb);
+            e.Muted = l.Muted;
         }
     }
 
@@ -445,7 +574,7 @@ public sealed class AudioEngine : IDisposable
     {
         foreach (var sink in _sinks)
         {
-            if (sink.Stream is not RecorderStream rec || rec.IsRecording) continue;
+            if (sink.Node.Type != NodeTypes.Recorder || sink.Stream is not ClockedStream rec || rec.IsRecording) continue;
             try
             {
                 Directory.CreateDirectory(_recordingsDir);
@@ -466,17 +595,19 @@ public sealed class AudioEngine : IDisposable
     private void StopRecordingLocked()
     {
         foreach (var sink in _sinks)
-            if (sink.Stream is RecorderStream rec) rec.StopRecording();
+            if (sink.Stream is ClockedStream rec) rec.StopRecording();
         CurrentRecordings.Clear();
     }
 
     private void StopLocked()
     {
         foreach (var s in _sources) { try { s.Stream?.Dispose(); } catch { } s.Stream = null; }
+        foreach (var f in _effects) { try { f.Pump?.Dispose(); } catch { } f.Pump = null; }
         foreach (var s in _sinks) { try { s.Stream?.Dispose(); } catch { } s.Stream = null; }
         _sources = [];
+        _effects = [];
         _sinks = [];
-        _links = [];
+        _edges = [];
         _monitorLinks = [];
         CurrentRecordings.Clear();
         Running = false;

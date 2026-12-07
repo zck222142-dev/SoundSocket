@@ -116,6 +116,90 @@ public class EngineTests
 }
 
 [TestClass]
+public class PedalTests
+{
+    private static NodeConfig N(string id, string type) => new() { Id = id, Type = type, Name = id };
+
+    [TestMethod]
+    public void LimiterNeverGoesAboveCeiling()
+    {
+        var l = new Limiter();
+        l.Update(new LimiterConfig { CeilingDb = -6, ReleaseMs = 50 });
+        var x = Enumerable.Range(0, 4800).Select(i => (float)Math.Sin(i * 0.05) * 1.5f).ToArray();
+        l.Process(x);
+        Assert.IsTrue(x.Max(Math.Abs) <= Db.ToGain(-6) + 1e-4);
+    }
+
+    [TestMethod]
+    public void InlinePedalChainProcessesAndBypasses()
+    {
+        // source → limiter pedal → (buffer) — check the pedal changes audio, and bypass doesn't
+        var pedal = new EffectRt(N("lim", NodeTypes.Limiter));
+        pedal.Pedal.Update(new FxConfig { Limiter = new LimiterConfig { CeilingDb = -12 } });
+        var outLink = new LinkRt("out");
+        pedal.Outputs = [outLink];
+        var edge = new InlineEdge("in", pedal);
+
+        edge.Push(Enumerable.Repeat(0.9f, 960).ToArray());
+        var got = new float[960];
+        outLink.Buffer.Read(got);
+        Assert.IsTrue(got[^1] <= Db.ToGain(-12) + 1e-4);
+
+        pedal.Bypass = true;
+        edge.Push(Enumerable.Repeat(0.9f, 960).ToArray());
+        outLink.Buffer.Read(got);
+        Assert.AreEqual(0.9f, got[^1], 1e-6);
+    }
+
+    [TestMethod]
+    public void LoopsAreRemoved()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(N("g", NodeTypes.Gate));
+        s.Graph.Nodes.Add(N("e", NodeTypes.Eq));
+        s.Graph.Links.Add(new LinkConfig { From = "mic", To = "g" });
+        s.Graph.Links.Add(new LinkConfig { From = "g", To = "e" });
+        s.Graph.Links.Add(new LinkConfig { From = "e", To = "g" }); // loop back
+        s.Graph.Links.Add(new LinkConfig { From = "e", To = "speakers" });
+        SettingsStore.Normalize(s);
+        Assert.AreEqual(3, s.Graph.Links.Count);
+        Assert.IsFalse(s.Graph.Links.Any(l => l.From == "e" && l.To == "g"));
+    }
+
+    [TestMethod]
+    public void OldBuiltInEffectsBecomePedals()
+    {
+        var s = new AppSettings();
+        s.Graph.Links.Add(new LinkConfig { From = "mic", To = "speakers" });
+        var mic = s.Graph.Nodes.First(n => n.Id == "mic");
+        mic.Fx.Gate.Enabled = true;
+        mic.Fx.Compressor.Enabled = true;
+        SettingsStore.Normalize(s);
+
+        var gate = s.Graph.Nodes.Single(n => n.Type == NodeTypes.Gate);
+        var comp = s.Graph.Nodes.Single(n => n.Type == NodeTypes.Compressor);
+        Assert.IsTrue(s.Graph.Links.Any(l => l.From == "mic" && l.To == gate.Id));
+        Assert.IsTrue(s.Graph.Links.Any(l => l.From == gate.Id && l.To == comp.Id));
+        Assert.IsTrue(s.Graph.Links.Any(l => l.From == comp.Id && l.To == "speakers"));
+        Assert.IsFalse(s.Graph.Links.Any(l => l.From == "mic" && l.To == "speakers"));
+        Assert.IsFalse(mic.Fx.Gate.Enabled);
+    }
+
+    [TestMethod]
+    public void MixingPedalTakesTwoInputs()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(N("mic2", NodeTypes.Input));
+        s.Graph.Nodes.Add(N("comp", NodeTypes.Compressor));
+        s.Graph.Links.Add(new LinkConfig { From = "mic", To = "comp" });
+        s.Graph.Links.Add(new LinkConfig { From = "mic2", To = "comp" });
+        s.Graph.Links.Add(new LinkConfig { From = "comp", To = "speakers" });
+        SettingsStore.Normalize(s);
+        Assert.AreEqual(3, s.Graph.Links.Count);
+    }
+}
+
+[TestClass]
 public class MiscTests
 {
     [TestMethod]
