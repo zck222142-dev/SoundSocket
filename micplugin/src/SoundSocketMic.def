@@ -1,0 +1,4 @@
+LIBRARY SoundSocketMic
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

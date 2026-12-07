@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
 
 jobs:
@@ -17,6 +17,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Build mic plug-in (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S micplugin -B micplugin/build -A x64
+          cmake --build micplugin/build --config Release
       - name: Build
         run: dotnet build SoundSocket.sln -c Release
       - name: Test
@@ -28,6 +33,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet publish src/SoundSocket/SoundSocket.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/win-x64
+          if (!(Test-Path out/win-x64/MicPlugin/SoundSocketMic.dll)) { throw "Mic plug-in missing from the app folder" }
           Compress-Archive -Path out/win-x64/* -DestinationPath SoundSocket-win-x64.zip
           dotnet publish src/SoundSocket.Setup/SoundSocket.Setup.csproj -c Release -r win-x64 `
             --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `

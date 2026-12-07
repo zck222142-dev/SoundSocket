@@ -43,6 +43,7 @@ public static class Endpoints
                 apps = b.GetApps(),
                 supportsAppCapture = b.SupportsAppCapture,
                 supportsVirtualDevices = b.SupportsVirtualDevices,
+                isWindows = OperatingSystem.IsWindows(),
             });
         });
 
@@ -86,6 +87,25 @@ public static class Endpoints
         {
             _ = Task.Run(async () => { await Task.Delay(300); lifetime.StopApplication(); });
             return Results.Json(new { ok = true });
+        });
+
+        // ---- Discord mic plug-in (Windows) ----
+        api.MapGet("/micplugin", () =>
+        {
+            if (!OperatingSystem.IsWindows())
+                return Results.Json(new { supported = false, mics = Array.Empty<object>() });
+            return Results.Json(new { supported = true, mics = SoundSocket.Audio.Windows.MicPlugin.Status(state.Backend) });
+        });
+
+        api.MapPost("/micplugin/{action}", async (string action, NameRequest r) =>
+        {
+            if (!OperatingSystem.IsWindows()) return Results.BadRequest("Windows only.");
+            if (action is not ("install" or "uninstall")) return Results.NotFound();
+            var message = await SoundSocket.Audio.Windows.MicPlugin.RunElevatedAsync(action, r.Name);
+            // The Windows audio service restarted, so reconnect everything.
+            await Task.Delay(1500);
+            state.RestartEngine();
+            return Results.Json(new { message });
         });
 
         api.MapGet("/paths", () => Results.Json(new

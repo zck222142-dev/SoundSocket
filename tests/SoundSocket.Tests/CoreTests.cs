@@ -312,6 +312,60 @@ public class NewPedalTests
 }
 
 [TestClass]
+public class MicPluginTests
+{
+    [TestMethod]
+    public void ResamplerKeepsLengthRatioAndPassesThrough()
+    {
+        var same = new StereoResampler(48000, 48000);
+        var x = Enumerable.Range(0, 960).Select(i => (float)i).ToArray();
+        Assert.AreEqual(960, same.Process(x).Length);
+
+        var up = new StereoResampler(44100, 48000);
+        int total = 0;
+        for (int b = 0; b < 100; b++) total += up.Process(new float[441 * 2]).Length / 2; // 1 second
+        Assert.AreEqual(48000, total, 2);
+    }
+
+    [TestMethod]
+    public void ResamplerIsSmoothAcrossBlocks()
+    {
+        // A slow ramp should stay a ramp (no jumps at block edges).
+        var r = new StereoResampler(44100, 48000);
+        var outAll = new List<float>();
+        float v = 0;
+        for (int b = 0; b < 20; b++)
+        {
+            var block = new float[100 * 2];
+            for (int i = 0; i < 100; i++) { block[i * 2] = block[i * 2 + 1] = v; v += 0.001f; }
+            outAll.AddRange(r.Process(block).ToArray().Where((_, i) => i % 2 == 0));
+        }
+        for (int i = 2; i < outAll.Count; i++)
+            Assert.IsTrue(Math.Abs(outAll[i] - outAll[i - 1]) < 0.0015f, $"jump at {i}");
+    }
+
+    [TestMethod]
+    public void EndpointGuidFromDeviceId()
+    {
+#pragma warning disable CA1416 // pure string helper, fine on any OS
+        Assert.AreEqual("{a1b2c3d4-0000-1111-2222-333344445555}",
+            SoundSocket.Audio.Windows.MicPlugin.EndpointGuid("{0.0.1.00000000}.{A1B2C3D4-0000-1111-2222-333344445555}"));
+#pragma warning restore CA1416
+    }
+
+    [TestMethod]
+    public void MicSendIsADestination()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "dm", Type = NodeTypes.MicSend });
+        s.Graph.Links.Add(new LinkConfig { From = "mic", To = "dm" });
+        s.Graph.Links.Add(new LinkConfig { From = "dm", To = "speakers" }); // can't come out of it
+        SettingsStore.Normalize(s);
+        Assert.AreEqual(1, s.Graph.Links.Count);
+    }
+}
+
+[TestClass]
 public class MiscTests
 {
     [TestMethod]

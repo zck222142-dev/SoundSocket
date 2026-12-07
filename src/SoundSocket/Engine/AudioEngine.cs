@@ -500,9 +500,12 @@ public sealed class AudioEngine : IDisposable
             IAudioStream? stream = null;
             try
             {
-                stream = sink.Node.Type == NodeTypes.Recorder
-                    ? new ClockedStream(sink.Fill, "SoundSocket recorder")
-                    : _backend.OpenRender(sink.Node.DeviceId, sink.Fill);
+                stream = sink.Node.Type switch
+                {
+                    NodeTypes.Recorder => new ClockedStream(sink.Fill, "SoundSocket recorder"),
+                    NodeTypes.MicSend => _backend.OpenMicSend(sink.Node.DeviceId, sink.Fill),
+                    _ => _backend.OpenRender(sink.Node.DeviceId, sink.Fill),
+                };
                 stream.Faulted += e => OnFault(id, e);
                 stream.Start();
                 sink.Stream = stream;

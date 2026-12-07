@@ -14,7 +14,7 @@ public sealed class PulseBackend : IAudioBackend
     private const string VirtualPrefix = "soundsocket_";
 
     public string Name => "Linux (PulseAudio / PipeWire)";
-    public bool SupportsAppCapture => false;
+    public bool SupportsAppCapture => true;
     public bool SupportsVirtualDevices => true;
 
     public IReadOnlyList<DeviceInfo> GetInputs() =>
@@ -30,7 +30,19 @@ public sealed class PulseBackend : IAudioBackend
             .Where(d => d.Id.EndsWith(".monitor")).ToList();
     }
 
-    public IReadOnlyList<AppInfo> GetApps() => [];
+    /// <summary>Apps that are playing sound right now (one entry per program).</summary>
+    public IReadOnlyList<AppInfo> GetApps()
+    {
+        try
+        {
+            return SinkInputs.List()
+                .Where(si => !si.IsOurs)
+                .Select(si => new AppInfo(si.AppKey, si.DisplayName))
+                .GroupBy(a => a.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
+                .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch { return []; }
+    }
 
     private static List<DeviceInfo> ListDevices(string what, string? defaultName)
     {
@@ -52,7 +64,7 @@ public sealed class PulseBackend : IAudioBackend
     public IAudioStream OpenCapture(SourceKind kind, string? id, CaptureCallback callback)
     {
         if (kind == SourceKind.App)
-            throw new PlatformNotSupportedException("Single-app capture isn't on Linux yet. Set the app's output to a SoundSocket virtual device instead.");
+            return new PulseAppCaptureStream(id ?? "", callback);
         string? dev = BackendFactory.IsDefault(id) ? null : id;
         if (kind == SourceKind.Loopback && dev == null)
         {
@@ -64,6 +76,14 @@ public sealed class PulseBackend : IAudioBackend
 
     public IAudioStream OpenRender(string? deviceId, RenderCallback callback) =>
         new PulseRenderStream(BackendFactory.IsDefault(deviceId) ? null : deviceId, callback);
+
+    /// <summary>Linux: plays into the "SoundSocket Discord" virtual device; Discord picks "SoundSocket Discord Mic".</summary>
+    public IAudioStream OpenMicSend(string? deviceId, RenderCallback callback)
+    {
+        var errors = EnsureVirtualDevices(["Discord"]);
+        if (errors.Count > 0) throw new InvalidOperationException(errors[0]);
+        return new PulseRenderStream(Slug("Discord"), callback);
+    }
 
     public static string Slug(string name)
     {
@@ -348,5 +368,139 @@ internal sealed class PulseRenderStream : IAudioStream
         _run = false;
         _thread?.Join(1000);
         if (_handle != IntPtr.Zero) { PulseNative.pa_simple_free(_handle); _handle = IntPtr.Zero; }
+    }
+}
+
+/// <summary>One app's playback stream, from "pactl list sink-inputs".</summary>
+internal sealed record SinkInput(int Index, int Sink, string AppName, string Binary, string MediaName)
+{
+    /// <summary>The id used to pick this app: its program name (e.g. "discord", "firefox").</summary>
+    public string AppKey => (string.IsNullOrEmpty(Binary) ? AppName : Binary).ToLowerInvariant();
+    public string DisplayName => string.IsNullOrEmpty(AppName) || AppName.Equals(Binary, StringComparison.OrdinalIgnoreCase)
+        ? (string.IsNullOrEmpty(Binary) ? $"Stream {Index}" : Binary)
+        : $"{AppName} ({Binary})";
+    public bool IsOurs => AppName.Equals("SoundSocket", StringComparison.OrdinalIgnoreCase)
+                          || Binary.Equals("SoundSocket", StringComparison.OrdinalIgnoreCase);
+
+    public bool Matches(string appId)
+    {
+        if (IsOurs || string.IsNullOrEmpty(appId)) return false;
+        if (appId.Equals("discord", StringComparison.OrdinalIgnoreCase))
+            return Binary.Contains("discord", StringComparison.OrdinalIgnoreCase) || AppName.Contains("discord", StringComparison.OrdinalIgnoreCase);
+        return AppKey.Equals(appId, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+internal static class SinkInputs
+{
+    public static List<SinkInput> List()
+    {
+        var list = new List<SinkInput>();
+        int index = -1, sink = -1;
+        string app = "", bin = "", media = "";
+        void Flush()
+        {
+            if (index >= 0) list.Add(new SinkInput(index, sink, app, bin, media));
+            index = -1; sink = -1; app = bin = media = "";
+        }
+        foreach (var raw in Pactl.Run("list", "sink-inputs").Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith("Sink Input #")) { Flush(); int.TryParse(line[12..], out index); }
+            else if (line.StartsWith("Sink: ")) int.TryParse(line[6..], out sink);
+            else if (line.StartsWith("application.name = ")) app = Unquote(line[19..]);
+            else if (line.StartsWith("application.process.binary = ")) bin = Unquote(line[29..]);
+            else if (line.StartsWith("media.name = ")) media = Unquote(line[13..]);
+        }
+        Flush();
+        return list;
+    }
+
+    private static string Unquote(string s) => s.Trim().Trim('"');
+}
+
+/// <summary>
+/// Captures one app on Linux: makes a private "SoundSocket capture" output, moves the app's sound
+/// streams into it, and records from it. While this runs, the app is only heard through SoundSocket
+/// (wire it to your headphones). When it stops, the app's sound goes back to the normal output.
+/// </summary>
+[SupportedOSPlatform("linux")]
+internal sealed class PulseAppCaptureStream : IAudioStream
+{
+    private readonly string _appId;
+    private readonly CaptureCallback _callback;
+    private readonly string _sinkName;
+    private PulseCaptureStream? _inner;
+    private Timer? _mover;
+    private readonly HashSet<int> _moved = [];
+    private int _sinkIndex = -1;
+
+    public event Action<Exception>? Faulted;
+
+    public PulseAppCaptureStream(string appId, CaptureCallback callback)
+    {
+        _appId = appId;
+        _callback = callback;
+        _sinkName = PulseBackend.Slug("app_" + appId);
+    }
+
+    public void Start()
+    {
+        if (string.IsNullOrWhiteSpace(_appId)) throw new InvalidOperationException("Pick an app.");
+        var sinks = Pactl.Run("list", "short", "sinks");
+        if (!sinks.Split('\n').Any(l => l.Split('\t') is { Length: > 1 } c && c[1] == _sinkName))
+            Pactl.Run("load-module", "module-null-sink", $"sink_name={_sinkName}",
+                $"sink_properties=device.description=\"SoundSocket capture ({_appId})\"");
+        _sinkIndex = FindSinkIndex();
+
+        _inner = new PulseCaptureStream(_sinkName + ".monitor", _callback);
+        _inner.Faulted += e => Faulted?.Invoke(e);
+        _inner.Start();
+
+        MoveStreams();
+        // Apps open new streams all the time (e.g. Discord when a call starts), so keep checking.
+        _mover = new Timer(_ => { try { MoveStreams(); } catch { } }, null, 2000, 2000);
+    }
+
+    private int FindSinkIndex()
+    {
+        foreach (var l in Pactl.Run("list", "short", "sinks").Split('\n'))
+            if (l.Split('\t') is { Length: > 1 } c && c[1] == _sinkName && int.TryParse(c[0], out var i)) return i;
+        return -1;
+    }
+
+    private void MoveStreams()
+    {
+        foreach (var si in SinkInputs.List())
+        {
+            if (!si.Matches(_appId) || si.Sink == _sinkIndex) continue;
+            try
+            {
+                Pactl.Run("move-sink-input", si.Index.ToString(), _sinkName);
+                lock (_moved) _moved.Add(si.Index);
+            }
+            catch (Exception e) { Log.Warn($"Couldn't capture {si.DisplayName}: {e.Message}"); }
+        }
+    }
+
+    public void Dispose()
+    {
+        _mover?.Dispose();
+        _inner?.Dispose();
+        // Give the app's sound back to the normal output, then remove our capture output.
+        try
+        {
+            var def = Pactl.DefaultSink();
+            if (def != null)
+                foreach (var si in SinkInputs.List().Where(s => s.Sink == _sinkIndex))
+                    try { Pactl.Run("move-sink-input", si.Index.ToString(), def); } catch { }
+            foreach (var line in Pactl.Run("list", "short", "modules").Split('\n'))
+            {
+                var cols = line.Split('\t');
+                if (cols.Length >= 3 && cols[2].Contains($"sink_name={_sinkName}"))
+                    try { Pactl.Run("unload-module", cols[0]); } catch { }
+            }
+        }
+        catch (Exception e) { Log.Warn($"Cleaning up app capture: {e.Message}"); }
     }
 }

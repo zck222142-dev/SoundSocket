@@ -78,8 +78,16 @@ public sealed class WasapiBackend : IAudioBackend
     {
         SourceKind.App => new ProcessLoopbackStream(id ?? "", callback),
         SourceKind.Loopback => new WasapiCaptureStream(id, loopback: true, callback),
+        // A mic with the SoundSocket plug-in: read the real mic through the plug-in.
+        _ when MicPlugin.IsInstalled(id) => new PluginCaptureStream(MicPlugin.Resolve(id)!, callback),
         _ => new WasapiCaptureStream(id, loopback: false, callback),
     };
+
+    public IAudioStream OpenMicSend(string? deviceId, RenderCallback callback)
+    {
+        var id = MicPlugin.Resolve(deviceId) ?? throw new InvalidOperationException("Pick the mic that has the SoundSocket plug-in.");
+        return new MicSendStream(id, callback);
+    }
 
     public IAudioStream OpenRender(string? deviceId, RenderCallback callback) => new WasapiRenderStream(deviceId, callback);
 
@@ -300,7 +308,10 @@ internal sealed class ProcessLoopbackStream : WasapiCaptureStream
         if (Environment.OSVersion.Version.Build < 20348)
             throw new PlatformNotSupportedException("Capturing a single app needs Windows 11.");
 
-        int pid = FindProcess(_appId) ?? throw new InvalidOperationException($"\"{_appId}\" isn't running. Start it, then restart the engine.");
+        int pid = FindProcess(_appId) ?? throw new InvalidOperationException(
+            _appId.Equals("discord", StringComparison.OrdinalIgnoreCase)
+                ? "Discord isn't running. Open Discord; SoundSocket will pick it up."
+                : $"\"{_appId}\" isn't running. Start it, then restart the engine.");
 
         var ap = new AudioClientActivationParams { ActivationType = 1, TargetProcessId = (uint)pid, ProcessLoopbackMode = 0 };
         int apSize = Marshal.SizeOf<AudioClientActivationParams>();
@@ -335,8 +346,22 @@ internal sealed class ProcessLoopbackStream : WasapiCaptureStream
         }
     }
 
+    /// <summary>"discord" means whichever Discord is running (normal, PTB, Canary).</summary>
+    internal static readonly string[] DiscordNames = ["Discord", "DiscordPTB", "DiscordCanary", "DiscordDevelopment"];
+
     /// <summary>Finds the main (windowed) process for an app name like "chrome".</summary>
     private static int? FindProcess(string name)
+    {
+        if (name.Equals("discord", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var n in DiscordNames)
+                if (FindOne(n) is int pid) return pid;
+            return null;
+        }
+        return FindOne(name);
+    }
+
+    private static int? FindOne(string name)
     {
         var procs = Process.GetProcessesByName(name);
         try

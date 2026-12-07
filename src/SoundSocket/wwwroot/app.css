@@ -170,6 +170,14 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .eq-mini .b.off { opacity: .4; }
 .eq-mini .cut { height: 70px; display: flex; align-items: center; }
 
+/* Discord */
+.node.discord .node-head { background: linear-gradient(90deg, rgba(88,101,242,.35), transparent); }
+.node.micsend .node-head { background: linear-gradient(90deg, transparent, rgba(88,101,242,.35)); }
+.plug-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; padding: 6px 0; border-top: 1px dashed var(--line); font-size: 13px; }
+.plug-row:first-of-type { border-top: 0; }
+.plug-row .state { font-size: 11px; color: var(--muted); }
+.plug-row .state.on { color: var(--ok); }
+
 /* Ducker trigger socket */
 .port.in.trig { top: 45px; background: #d5739f; }
 .side-label { font-size: 11px; color: #e8a5c4; margin-top: -2px; }

@@ -45,6 +45,12 @@ public interface IAudioBackend : IDisposable
     /// <param name="deviceId">Null or "default" = system default output.</param>
     IAudioStream OpenRender(string? deviceId, RenderCallback callback);
 
+    /// <summary>
+    /// "Send to Discord mic": audio sent here comes out of a microphone that other apps can pick.
+    /// Windows: the mic that has the SoundSocket plug-in. Linux: the "SoundSocket Discord Mic".
+    /// </summary>
+    IAudioStream OpenMicSend(string? deviceId, RenderCallback callback);
+
     /// <summary>Makes sure each virtual device exists (Linux). Returns errors, if any.</summary>
     IReadOnlyList<string> EnsureVirtualDevices(IEnumerable<string> names);
     void RemoveVirtualDevice(string name);
@@ -75,6 +81,8 @@ public sealed class NullBackend : IAudioBackend
     public IAudioStream OpenCapture(SourceKind kind, string? id, CaptureCallback callback) =>
         throw new PlatformNotSupportedException("This system isn't supported yet.");
     public IAudioStream OpenRender(string? deviceId, RenderCallback callback) =>
+        throw new PlatformNotSupportedException("This system isn't supported yet.");
+    public IAudioStream OpenMicSend(string? deviceId, RenderCallback callback) =>
         throw new PlatformNotSupportedException("This system isn't supported yet.");
     public IReadOnlyList<string> EnsureVirtualDevices(IEnumerable<string> names) => [];
     public void RemoveVirtualDevice(string name) { }

@@ -11,6 +11,10 @@ using SoundSocket.Settings;
 //                               (record, restart, mute <id>, monitor <id>, link <id>) — handy for
 //                               desktop keyboard shortcuts on Linux.
 
+// Elevated helper mode (started by SoundSocket with an admin prompt): install/remove the mic plug-in.
+if (args.Length >= 3 && args[0] == "--mic-plugin" && OperatingSystem.IsWindows())
+    return SoundSocket.Audio.Windows.MicPluginInstaller.Run(args[1], args[2]);
+
 bool background = args.Contains("--background");
 bool updated = args.Contains("--updated");
 int actionIdx = Array.IndexOf(args, "--action");

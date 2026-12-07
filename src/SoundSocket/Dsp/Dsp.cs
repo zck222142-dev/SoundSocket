@@ -593,3 +593,53 @@ public sealed class PedalProcessor
         _delay?.Process(x);
     }
 }
+
+/// <summary>
+/// Changes the sample rate of stereo audio (e.g. a 44.1 kHz mic to SoundSocket's 48 kHz).
+/// Linear interpolation: simple and fine for voice. Keeps its place between calls.
+/// </summary>
+public sealed class StereoResampler
+{
+    private readonly double _step; // input frames per output frame
+    private double _pos;           // position in the input, relative to _prev
+    private float _prevL, _prevR;
+    private float[] _out = new float[4096];
+
+    public StereoResampler(int inRate, int outRate)
+    {
+        _step = (double)inRate / outRate;
+        IsPassThrough = inRate == outRate;
+    }
+
+    public bool IsPassThrough { get; }
+
+    /// <summary>Converts a block. The returned span is only valid until the next call.</summary>
+    public ReadOnlySpan<float> Process(ReadOnlySpan<float> input)
+    {
+        if (IsPassThrough) return input;
+        int inFrames = input.Length / 2;
+        int maxOut = (int)(inFrames / _step) + 2;
+        if (_out.Length < maxOut * 2) _out = new float[maxOut * 4];
+
+        int o = 0;
+        // _pos runs from 0 (= previous last sample) up to inFrames (= this block's last sample).
+        while (_pos < inFrames)
+        {
+            int i = (int)_pos;           // index of the sample before the point (-1 = _prev)
+            double frac = _pos - i;
+            float l0 = i == 0 ? _prevL : input[(i - 1) * 2], r0 = i == 0 ? _prevR : input[(i - 1) * 2 + 1];
+            float l1 = input[i * 2], r1 = input[i * 2 + 1];
+            _out[o * 2] = (float)(l0 + (l1 - l0) * frac);
+            _out[o * 2 + 1] = (float)(r0 + (r1 - r0) * frac);
+            o++;
+            _pos += _step;
+        }
+        _pos -= inFrames;
+        if (inFrames > 0)
+        {
+            _prevL = input[(inFrames - 1) * 2];
+            _prevR = input[(inFrames - 1) * 2 + 1];
+        }
+        return _out.AsSpan(0, o * 2);
+    }
+}

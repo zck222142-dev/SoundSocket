@@ -3,7 +3,7 @@
 # Usage: packaging/linux/build-deb.sh <version> <publish-folder> <output.deb>
 set -euo pipefail
 
-VERSION="$1"
+VERSION="${1//-/\~}"
 PUBLISH="$2"
 OUT="$3"
 HERE="$(cd "$(dirname "$0")" && pwd)"

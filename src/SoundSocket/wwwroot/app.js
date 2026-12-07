@@ -137,6 +137,7 @@ const TYPES = {
   delay:      { label: 'Delay / Echo',    icon: '🔁', kind: 'fx' },
   output:     { label: 'Output',          icon: '🎧', kind: 'dst' },
   recorder:   { label: 'Recorder',        icon: '⏺', kind: 'dst' },
+  micsend:    { label: 'Send to Discord mic', icon: '💬', kind: 'dst' },
 };
 const hasOut = type => !!TYPES[type] && TYPES[type].kind !== 'dst'; // socket on the right
 const hasIn = type => !!TYPES[type] && TYPES[type].kind !== 'src';  // socket on the left
@@ -209,7 +210,8 @@ function deviceList(type) {
     case 'input': return D.inputs;
     case 'loopback': return D.loopbacks;
     case 'output': return D.outputs;
-    case 'app': return D.apps;
+    case 'app': return [{ id: 'discord', name: 'Discord (finds it by itself)' }, ...D.apps.filter(a => a.id.toLowerCase() !== 'discord')];
+    case 'micsend': return D.isWindows ? D.inputs.map(d => ({ ...d, name: d.name + (PLUG.installed.has(d.id) ? '  ✓ plug-in' : '') })) : null;
     default: return null;
   }
 }
@@ -229,7 +231,7 @@ function nodeEl(n) {
   const t = TYPES[n.type] || TYPES.input;
   const err = ST && ST.engine.errors[n.id];
   const div = el('div', {
-    class: `node ${t.kind} ${t.kind === 'fx' && n.bypass ? 'bypassed' : ''} ${sel && sel.kind === 'node' && sel.id === n.id ? 'selected' : ''} ${err ? 'error' : ''}`,
+    class: `node ${t.kind} ${n.type === 'app' && n.deviceId === 'discord' ? 'discord' : ''} ${n.type === 'micsend' ? 'micsend' : ''} ${t.kind === 'fx' && n.bypass ? 'bypassed' : ''} ${sel && sel.kind === 'node' && sel.id === n.id ? 'selected' : ''} ${err ? 'error' : ''}`,
     'data-id': n.id,
   });
   div.style.left = n.x + 'px';
@@ -264,6 +266,13 @@ function nodeEl(n) {
       body.append(s);
     }
     if (n.type === 'recorder') body.append(el('div', { class: 'note' }, 'Press Record to save what\'s wired in here.'));
+    if (n.type === 'micsend') body.append(el('div', { class: 'note' }, D.isWindows
+      ? (n.deviceId && PLUG.installed.has(n.deviceId) ? 'In Discord, keep this mic selected. It hears what you wire in here.'
+        : 'Pick a mic, then install the plug-in on it in Settings → Discord mic plug-in.')
+      : 'In Discord, pick "SoundSocket Discord Mic" as your input device.'));
+    if (n.type === 'app' && n.deviceId === 'discord') body.append(el('div', { class: 'note' },
+      D.isWindows ? 'Your friends\' voices. Discord still plays them too; set Discord\'s output to whatever you won\'t double up on.'
+        : 'Your friends\' voices. While this is on, Discord is only heard through SoundSocket: wire it to your headphones.'));
 
     const val = el('span', { class: 'val' }, fmtDb(n.gainDb));
     const gain = el('input', {
@@ -404,6 +413,10 @@ function toggleBtn(label, cls, on, set) {
 }
 
 function addNode(type) {
+  if (type === 'discord') return addNode2('app', { name: 'Discord', deviceId: 'discord' });
+  return addNode2(type, {});
+}
+function addNode2(type, extra) {
   const t = TYPES[type];
   const same = S.graph.nodes.filter(n => n.type === type).length;
   const n = {
@@ -411,7 +424,9 @@ function addNode(type) {
     x: Math.max(0, Math.round((-view.x + ({ src: 60, fx: 340, dst: 620 })[t.kind] * view.z) / view.z + Math.random() * 40)),
     y: Math.max(0, Math.round((-view.y + 40 * view.z) / view.z + Math.random() * 260)),
     gainDb: 0, muted: false, monitor: false, bypass: false, fx: defaultFx(),
+    ...extra,
   };
+  if (type === 'micsend' && !D.isWindows) n.name = 'Send to Discord mic';
   S.graph.nodes.push(n);
   save();
   renderNodes();
@@ -769,6 +784,22 @@ function renderSettings(body) {
     ...(ST ? ST.hotkeyProblems.map(p => el('div', { class: 'problem' }, p)) : []),
     el('button', { class: 'btn small', onclick: () => { S.hotkeys.push({ keys: '', action: 'record', target: null }); save(); renderSide(); } }, '+ Add hotkey')));
 
+  // Discord mic plug-in (Windows)
+  if (D.isWindows) {
+    const rows = el('div', {});
+    for (const m of PLUG.mics) {
+      const state = m.installed ? (m.connected ? 'Installed · running' : 'Installed · idle (no app using the mic)') : 'Not installed';
+      rows.append(el('div', { class: 'plug-row' },
+        el('div', {}, m.name + (m.isDefault ? ' (default)' : ''), el('div', { class: `state ${m.installed ? 'on' : ''}` }, state)),
+        el('button', { class: `btn small ${m.installed ? 'danger' : 'accent'}`, onclick: () => pluginAction(m.installed ? 'uninstall' : 'install', m) },
+          m.installed ? 'Remove' : 'Install')));
+    }
+    body.append(section('Discord mic plug-in', null, null,
+      el('div', { class: 'note' }, 'Lets Discord (or any app) hear SoundSocket as your normal mic: no virtual driver needed. Install it on the mic you use in Discord, then wire your chain into a "Send to Discord mic" node. When SoundSocket is closed, the mic works like normal.'),
+      el('div', { class: 'note' }, 'Installing asks for admin once, and Windows sound restarts for a few seconds. "Audio enhancements" must be on for that mic. Remove it here before uninstalling SoundSocket.'),
+      rows.childNodes.length ? rows : el('div', { class: 'note' }, 'No microphones found.')));
+  }
+
   // Virtual devices
   if (D.supportsVirtualDevices) {
     const name = el('input', { type: 'text', placeholder: 'e.g. Game, Music, Chat' });
@@ -886,11 +917,34 @@ async function pollMeters() {
   setTimeout(pollMeters, 100);
 }
 
+// Mic plug-in status (Windows)
+let PLUG = { mics: [], installed: new Set() };
+async function loadPlugin() {
+  try {
+    const r = await api('/micplugin');
+    PLUG = { mics: r.mics || [], installed: new Set((r.mics || []).filter(m => m.installed).map(m => m.deviceId)) };
+  } catch { PLUG = { mics: [], installed: new Set() }; }
+}
+async function pluginAction(action, m) {
+  const verb = action === 'install' ? 'Install the mic plug-in on' : 'Remove the mic plug-in from';
+  if (!confirm(`${verb} "${m.name}"?\n\nWindows will ask for admin, and all sound stops for a few seconds while Windows audio restarts.`)) return;
+  toast(action === 'install' ? 'Installing… approve the admin prompt.' : 'Removing… approve the admin prompt.');
+  try {
+    const r = await api('/micplugin/' + action, 'POST', { name: m.deviceId });
+    toast(r.message);
+  } catch (e) { toast('Failed: ' + e.message); }
+  await loadPlugin();
+  renderNodes();
+  if (side && side.kind === 'settings') renderSide();
+}
+
 let lastDevices = '';
 async function loadDevices() {
   D = await api('/devices');
+  if (D.isWindows) await loadPlugin();
   $('#add-app').disabled = !D.supportsAppCapture;
-  const sig = JSON.stringify(D);
+  $('#add-discord').disabled = !D.supportsAppCapture;
+  const sig = JSON.stringify(D) + JSON.stringify(PLUG.mics);
   const changed = sig !== lastDevices;
   lastDevices = sig;
   return changed;

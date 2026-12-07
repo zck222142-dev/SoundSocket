@@ -9,7 +9,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>SoundSocket</AssemblyName>
     <RootNamespace>SoundSocket</RootNamespace>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- COM interop (Windows audio) needs these left on -->
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
@@ -19,6 +19,16 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="SoundSocket.Tests" />
+  </ItemGroup>
+
+  <!-- The Windows mic plug-in (built from micplugin/ by CMake on Windows). Shipped as a real file
+       next to the app so it can be installed into Windows' audio engine. -->
+  <PropertyGroup>
+    <MicPluginDll>$(MSBuildThisFileDirectory)..\..\micplugin\build\Release\SoundSocketMic.dll</MicPluginDll>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(MicPluginDll)')">
+    <None Include="$(MicPluginDll)" Link="MicPlugin\SoundSocketMic.dll" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
 </Project>

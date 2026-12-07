@@ -66,11 +66,12 @@ public static class NodeTypes
     // Destinations (wire in only)
     public const string Output = "output";     // speakers / headphones / any output
     public const string Recorder = "recorder"; // writes a .wav file
+    public const string MicSend = "micsend";   // "Send to Discord mic"
 
     public static bool IsSource(string type) => type is Input or Loopback or App;
     public static bool IsEffect(string type) =>
         type is Gate or Eq or Compressor or Limiter or Denoise or Ducker or Stereo or Delay;
-    public static bool IsSink(string type) => type is Output or Recorder;
+    public static bool IsSink(string type) => type is Output or Recorder or MicSend;
 
     /// <summary>Has a socket on the right (wires can start here).</summary>
     public static bool HasOutput(string type) => IsSource(type) || IsEffect(type);
