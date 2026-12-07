@@ -424,7 +424,9 @@ function toggleBtn(label, cls, on, set) {
 function addNode(type) {
   if ((type === 'app' || type === 'discord') && !D.supportsAppCapture) {
     toast(D.isWindows
-      ? `Capturing one app needs Windows 10 version 2004 or newer. This PC is Windows build ${D.osBuild}. Run Windows Update to get it.`
+      ? (type === 'discord'
+        ? 'Capturing just Discord needs Windows 11. On Windows 10: set Discord\'s output to a VB-Cable, then add that cable\'s "Output" as a 🎤 Mic / Input node.'
+        : `Capturing one app needs Windows 11 (this PC is Windows build ${D.osBuild}). On Windows 10, send the app to a VB-Cable and add the cable as a 🎤 Mic / Input node.`)
       : 'Capturing one app isn\'t available on this system.');
     return;
   }

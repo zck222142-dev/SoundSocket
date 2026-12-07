@@ -10,10 +10,10 @@ public sealed class WasapiBackend : IAudioBackend
     public string Name => "Windows (WASAPI)";
 
     /// <summary>
-    /// Per-app capture uses Windows' "process loopback" feature, which arrived in Windows 10
-    /// version 2004 (build 19041). OBS's Application Audio Capture uses the same feature.
+    /// Per-app capture uses Windows' "process loopback" feature. Microsoft lists Windows build 20348
+    /// as the minimum (in practice Windows 11); on older Windows 10 it fails with 0x8000FFFF.
     /// </summary>
-    public const int AppCaptureMinBuild = 19041;
+    public const int AppCaptureMinBuild = 20348;
     public bool SupportsAppCapture => Environment.OSVersion.Version.Build >= AppCaptureMinBuild;
 
     public bool SupportsVirtualDevices => false;
@@ -321,7 +321,7 @@ internal sealed class ProcessLoopbackStream : WasapiCaptureStream
     protected override IAudioClient CreateClient(out uint flags, out IntPtr format)
     {
         if (Environment.OSVersion.Version.Build < WasapiBackend.AppCaptureMinBuild)
-            throw new PlatformNotSupportedException("Capturing a single app needs Windows 10 version 2004 or newer.");
+            throw new PlatformNotSupportedException("Capturing a single app needs Windows 11.");
 
         int pid = FindProcess(_appId) ?? throw new InvalidOperationException(
             _appId.Equals("discord", StringComparison.OrdinalIgnoreCase)

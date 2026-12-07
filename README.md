@@ -69,7 +69,7 @@ Linux doesn't let apps grab keys system-wide, so hotkeys only work while the Sou
 ## Limits right now
 
 - **Brand-new virtual devices on Windows** need a signed audio driver, which SoundSocket doesn't have. To get SoundSocket into Discord on Windows, use the mic plug-in instead (Settings → Discord mic plug-in).
-- **App audio and the Discord source** need Windows 10 version 2004 or newer (any up-to-date Windows 10 or 11).
+- **App audio and the Discord source** need Windows 11 on Windows (Microsoft's per-app capture isn't in Windows 10). On Windows 10, set the app's output to a VB-Cable and add that cable as a Mic / Input node.
 - Mac isn't supported.
 
 ## VB-Cable
@@ -101,7 +101,7 @@ You can also publish a release by hand on GitHub. The build then attaches the fi
 ## How it's made
 
 - C# / .NET 8, using only Microsoft's own libraries.
-- Windows audio: WASAPI (Windows' own audio system), with our own code to talk to it. App capture uses Windows' process loopback feature (Windows 10 version 2004 and newer).
+- Windows audio: WASAPI (Windows' own audio system), with our own code to talk to it. App capture uses Windows' process loopback feature (Windows 11).
 - Linux audio: the PulseAudio API, which PipeWire also provides.
 - Effects are written from the math. For example, the EQ filters follow the well-known "Audio EQ Cookbook" formulas.
 - The window is plain HTML/CSS/JavaScript with no outside libraries.
