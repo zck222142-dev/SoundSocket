@@ -21,6 +21,11 @@
     <EmbeddedResource Include="..\..\assets\icon-256.png" LogicalName="icon.png" />
   </ItemGroup>
 
+  <!-- VB-Cable (VB-Audio, vb-cable.com), included unchanged. The build passes -p:VbCableZip=... -->
+  <ItemGroup Condition="'$(VbCableZip)' != '' and Exists('$(VbCableZip)')">
+    <EmbeddedResource Include="$(VbCableZip)" LogicalName="vbcable.zip" />
+  </ItemGroup>
+
   <!-- The release build passes -p:PayloadZip=...\SoundSocket-win-x64.zip so the app files go inside the setup exe. -->
   <ItemGroup Condition="'$(PayloadZip)' != '' and Exists('$(PayloadZip)')">
     <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip" />

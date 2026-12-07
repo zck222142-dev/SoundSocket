@@ -27,6 +27,21 @@ jobs:
       - name: Test
         run: dotnet test SoundSocket.sln -c Release --no-build --logger "console;verbosity=normal"
 
+      # VB-Cable by VB-Audio (vb-cable.com), bundled unchanged as their licensing allows.
+      # Stop if the setup inside isn't validly signed.
+      - name: Get VB-Cable (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip" -OutFile vbcable.zip
+          Expand-Archive vbcable.zip -DestinationPath vbcheck -Force
+          $exe = Get-ChildItem vbcheck -Recurse -Filter VBCABLE_Setup_x64.exe | Select-Object -First 1
+          if (!$exe) { throw "VBCABLE_Setup_x64.exe isn't in the VB-Cable package" }
+          $sig = Get-AuthenticodeSignature $exe.FullName
+          "VB-Cable setup signature: $($sig.Status) / $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw "VB-Cable setup isn't validly signed" }
+          "vbcable.zip SHA256: $((Get-FileHash vbcable.zip).Hash)"
+
       # Trial run of the release packaging, so installer problems show up before a release.
       - name: Package trial (Windows installer)
         if: runner.os == 'Windows'
@@ -37,7 +52,7 @@ jobs:
           Compress-Archive -Path out/win-x64/* -DestinationPath SoundSocket-win-x64.zip
           dotnet publish src/SoundSocket.Setup/SoundSocket.Setup.csproj -c Release -r win-x64 `
             --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:EnableCompressionInSingleFile=true "-p:PayloadZip=$env:GITHUB_WORKSPACE\SoundSocket-win-x64.zip" -o out/setup
+            -p:EnableCompressionInSingleFile=true "-p:PayloadZip=$env:GITHUB_WORKSPACE\SoundSocket-win-x64.zip" "-p:VbCableZip=$env:GITHUB_WORKSPACE\vbcable.zip" -o out/setup
           Get-Item out/setup/SoundSocket-Setup.exe | Select-Object Name, Length
       - name: Package trial (Linux .deb)
         if: runner.os == 'Linux'

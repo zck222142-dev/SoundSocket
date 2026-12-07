@@ -8,7 +8,9 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
 
 - **Node graph routing**: drag wires from sources to destinations. One source can go to many outputs, and many sources can mix into one.
 - **Sources**: microphones and line-ins, **speaker capture** (everything playing on an output), **app audio** (just one app), and a **💬 Discord** source for your friends' voices.
-- **Send to Discord mic** (beta): Discord or any app hears SoundSocket as your mic. Windows uses the SoundSocket mic plug-in (no driver needed); Linux uses a SoundSocket virtual mic.
+- **Send to Discord mic**: Discord or any app hears SoundSocket as a mic.
+  - Windows: the installer can add **VB-Cable** for you; then Discord picks **"CABLE Output"**. (Or try the beta SoundSocket mic plug-in, which needs no extra driver.)
+  - Linux: Discord picks **"SoundSocket Discord Mic"**.
 - **Effect pedals**: each one is its own node with a wire in, a wire out and a footswitch. Chain them like `Mic → Noise suppression → Gate → EQ → Compressor → Headphones`, split one chain to several outputs, or wire several sources into one pedal to mix them.
   - 🧹 **Noise suppression**: learns your background noise (fans, hiss, hum) and removes it.
   - 🚪 **Noise gate**: silences quiet noise between words.
@@ -69,6 +71,14 @@ Linux doesn't let apps grab keys system-wide, so hotkeys only work while the Sou
 - **Brand-new virtual devices on Windows** need a signed audio driver, which SoundSocket doesn't have. To get SoundSocket into Discord on Windows, use the mic plug-in instead (Settings → Discord mic plug-in).
 - **App audio and the Discord source** need Windows 10 version 2004 or newer (any up-to-date Windows 10 or 11).
 - Mac isn't supported.
+
+## VB-Cable
+
+On Windows, `SoundSocket-Setup.exe` can also install **VB-Cable**, a virtual audio cable made by VB-Audio ([vb-cable.com](https://vb-cable.com)). It's included unchanged, as VB-Audio's licensing allows, and installed with their own setup. Restart your PC afterwards.
+
+**VB-CABLE is a donationware, all participations are welcome.** If it's useful to you, consider supporting VB-Audio at [vb-cable.com](https://vb-cable.com).
+
+To remove VB-Cable, run VB-Audio's setup again and choose to remove the driver (or remove it in Device Manager). Uninstalling SoundSocket leaves VB-Cable in place, in case other apps use it.
 
 ## Building from source
 

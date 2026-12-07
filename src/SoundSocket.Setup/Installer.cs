@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace SoundSocket.Setup;
 
-public sealed record InstallOptions(bool DesktopShortcut, bool StartWithWindows);
+public sealed record InstallOptions(bool DesktopShortcut, bool StartWithWindows, bool VbCable = false);
 
 /// <summary>
 /// Installs SoundSocket for the current user into %LOCALAPPDATA%\Programs\SoundSocket
@@ -43,6 +43,72 @@ public static class Installer
     }
 
     public static bool HasPayload => Assembly.GetExecutingAssembly().GetManifestResourceInfo("payload.zip") != null;
+
+    // ---- VB-Cable (by VB-Audio, vb-cable.com) ----
+    // VB-CABLE is a donationware, all participations are welcome.
+    // Their package is included unchanged and installed with their own setup program, as their
+    // licensing page allows (https://vb-audio.com/Services/licensing.htm).
+    public const string VbCableCredit = "VB-CABLE is a donationware, all participations are welcome. (vb-cable.com)";
+
+    public static bool HasVbCable => Assembly.GetExecutingAssembly().GetManifestResourceInfo("vbcable.zip") != null;
+
+    /// <summary>True if a VB-Cable playback device already exists on this PC.</summary>
+    public static bool VbCableInstalled
+    {
+        get
+        {
+            try
+            {
+                using var render = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render");
+                if (render == null) return false;
+                foreach (var ep in render.GetSubKeyNames())
+                {
+                    using var props = render.OpenSubKey(ep + @"\Properties");
+                    if (props == null) continue;
+                    foreach (var name in props.GetValueNames())
+                        if (props.GetValue(name) is string v && v.Contains("VB-Audio Virtual Cable", StringComparison.OrdinalIgnoreCase))
+                            return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Unpacks VB-Audio's package as-is and runs their setup (Windows shows an admin prompt).
+    /// Returns a message for the user.
+    /// </summary>
+    public static string InstallVbCable()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "soundsocket-vbcable-" + Guid.NewGuid().ToString("n")[..8]);
+        Directory.CreateDirectory(dir);
+        using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("vbcable.zip")
+                       ?? throw new InvalidOperationException("VB-Cable isn't included in this setup file."))
+        using (var zip = new ZipArchive(s, ZipArchiveMode.Read))
+            zip.ExtractToDirectory(dir);
+
+        var exeName = Environment.Is64BitOperatingSystem ? "VBCABLE_Setup_x64.exe" : "VBCABLE_Setup.exe";
+        var exe = Directory.GetFiles(dir, exeName, SearchOption.AllDirectories).FirstOrDefault()
+                  ?? throw new InvalidOperationException($"{exeName} wasn't found in the VB-Cable package.");
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(exe, "-i -h")
+            {
+                UseShellExecute = true,
+                Verb = "runas", // their driver setup needs admin
+                WorkingDirectory = Path.GetDirectoryName(exe)!,
+            });
+            p?.WaitForExit(180_000);
+        }
+        catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223)
+        {
+            return "VB-Cable was skipped (the admin prompt was declined).";
+        }
+        return VbCableInstalled
+            ? "VB-Cable is installed. Restart your PC to finish setting it up."
+            : "VB-Cable's setup ran. Restart your PC, then check that \"CABLE Input\" shows up in your sound devices.";
+    }
 
     public static string? InstalledVersion
     {

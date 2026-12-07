@@ -45,6 +45,7 @@ public static class Endpoints
                 supportsVirtualDevices = b.SupportsVirtualDevices,
                 isWindows = OperatingSystem.IsWindows(),
                 osBuild = Environment.OSVersion.Version.Build,
+                vbCable = OperatingSystem.IsWindows() && b is SoundSocket.Audio.Windows.WasapiBackend w && w.FindVbCable() != null,
             });
         });
 

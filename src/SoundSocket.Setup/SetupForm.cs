@@ -11,7 +11,8 @@ internal sealed class SetupForm : Form
     private static readonly Color Muted = Color.FromArgb(0x6b, 0x72, 0x80);
 
     private readonly Label _status;
-    private readonly CheckBox _desktop, _autostart, _launch;
+    private readonly CheckBox _desktop, _autostart, _launch, _vbcable;
+    private string? _vbMessage;
     private readonly ProgressBar _progress;
     private readonly Label _progressText;
     private readonly Button _main, _cancel;
@@ -28,7 +29,7 @@ internal sealed class SetupForm : Form
         BackColor = Color.White;
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96f, 96f);
-        ClientSize = new Size(560, 400);
+        ClientSize = new Size(560, 470);
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { }
 
         // ----- Header -----
@@ -61,6 +62,25 @@ internal sealed class SetupForm : Form
         _desktop = new CheckBox { Text = "Add a shortcut to my desktop", AutoSize = true, Checked = installed == null || Installer.DesktopShortcutExists };
         _autostart = new CheckBox { Text = "Start SoundSocket when I log in to Windows", AutoSize = true, Checked = Installer.StartsWithWindows };
         _launch = new CheckBox { Text = "Open SoundSocket when setup is done", AutoSize = true, Checked = true };
+
+        // VB-Cable: a virtual mic, so Discord can pick "CABLE Output" and hear SoundSocket.
+        bool vbHere = Installer.VbCableInstalled;
+        _vbcable = new CheckBox
+        {
+            Text = vbHere ? "VB-Cable is already installed ✓" : "Also install VB-Cable (a virtual mic for Discord)",
+            AutoSize = true,
+            Checked = !vbHere,
+            Enabled = !vbHere,
+            Visible = Installer.HasVbCable || vbHere,
+        };
+        var vbCredit = new LinkLabel
+        {
+            Text = "VB-Cable is made by VB-Audio. " + Installer.VbCableCredit,
+            AutoSize = true, MaximumSize = new Size(500, 0), Font = new Font("Segoe UI", 8.5f),
+            Margin = new Padding(20, 0, 0, 0), Visible = _vbcable.Visible,
+        };
+        vbCredit.Links.Add(vbCredit.Text.IndexOf("vb-cable.com", StringComparison.Ordinal), "vb-cable.com".Length, "https://vb-cable.com");
+        vbCredit.LinkClicked += (_, e) => { try { Process.Start(new ProcessStartInfo((string)e.Link!.LinkData!) { UseShellExecute = true }); } catch { } };
         var where = new Label
         {
             Text = $"Installs to {Installer.InstallDir}\n(just for you, no admin needed)",
@@ -69,7 +89,7 @@ internal sealed class SetupForm : Form
         };
         _progress = new ProgressBar { Width = 506, Height = 18, Visible = false, Margin = new Padding(0, 10, 0, 4) };
         _progressText = new Label { AutoSize = true, ForeColor = Muted, Visible = false, Font = new Font("Segoe UI", 8.5f) };
-        body.Controls.AddRange([_status, _desktop, _autostart, _launch, where, _progress, _progressText]);
+        body.Controls.AddRange([_status, _desktop, _autostart, _launch, _vbcable, vbCredit, where, _progress, _progressText]);
 
         // ----- Buttons -----
         var footer = new Panel { Dock = DockStyle.Bottom, Height = 58, BackColor = Color.FromArgb(0xf3, 0xf4, 0xf6) };
@@ -117,7 +137,8 @@ internal sealed class SetupForm : Form
         _uninstall.Visible = false;
         _progress.Visible = _progressText.Visible = true;
 
-        var opts = new InstallOptions(_desktop.Checked, _autostart.Checked);
+        var opts = new InstallOptions(_desktop.Checked, _autostart.Checked, _vbcable.Enabled && _vbcable.Checked && Installer.HasVbCable);
+        _vbcable.Enabled = false;
         var progress = new Progress<(int Percent, string Text)>(p =>
         {
             _progress.Value = Math.Clamp(p.Percent, 0, 100);
@@ -127,8 +148,14 @@ internal sealed class SetupForm : Form
         try
         {
             await Task.Run(() => Installer.Install(opts, progress));
+            if (opts.VbCable)
+            {
+                _progressText.Text = "Installing VB-Cable… approve the admin prompt.";
+                _vbMessage = await Task.Run(Installer.InstallVbCable);
+            }
             _done = true;
-            _status.Text = "SoundSocket is installed! 🎉\nYou can find it in the Start menu.";
+            _status.Text = "SoundSocket is installed! 🎉\nYou can find it in the Start menu."
+                + (_vbMessage != null ? "\n\n" + _vbMessage : "");
             _main.Text = "Finish";
             _main.Enabled = true;
             _main.Focus();

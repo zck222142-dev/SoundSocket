@@ -87,8 +87,19 @@ public sealed class WasapiBackend : IAudioBackend
         _ => new WasapiCaptureStream(id, loopback: false, callback),
     };
 
+    /// <summary>The VB-Cable playback device ("CABLE Input"), if VB-Cable is installed.</summary>
+    public DeviceInfo? FindVbCable() =>
+        GetOutputs().FirstOrDefault(d => d.Name.Contains("VB-Audio Virtual Cable", StringComparison.OrdinalIgnoreCase)
+                                      || d.Name.StartsWith("CABLE Input", StringComparison.OrdinalIgnoreCase));
+
     public IAudioStream OpenMicSend(string? deviceId, RenderCallback callback)
     {
+        // VB-Cable: play into "CABLE Input"; Discord picks "CABLE Output" as its mic.
+        if (deviceId == "vbcable")
+        {
+            var cable = FindVbCable() ?? throw new InvalidOperationException("VB-Cable isn't installed (or needs a PC restart). Install it with SoundSocket-Setup.exe.");
+            return new WasapiRenderStream(cable.Id, callback);
+        }
         var id = MicPlugin.Resolve(deviceId) ?? throw new InvalidOperationException("Pick the mic that has the SoundSocket plug-in.");
         return new MicSendStream(id, callback);
     }
