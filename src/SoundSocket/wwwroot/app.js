@@ -243,7 +243,7 @@ function nodeEl(n) {
     if (v !== null) { n.name = v.trim(); save(); renderNodes(); }
   });
   const head = el('div', { class: 'node-head' },
-    el('span', {}, t.icon), title,
+    el('span', {}, n.type === 'app' && n.deviceId === 'discord' ? '💬' : t.icon), title,
     // Only show the type when the node has its own name (e.g. "Mic gate"), so it isn't said twice.
     n.name && n.name.trim().toLowerCase() !== t.label.toLowerCase() ? el('span', { class: 'node-type' }, t.label) : null,
     el('button', { class: 'icon-btn', title: 'Remove', onclick: e => { e.stopPropagation(); removeNode(n.id); } }, '✕'));
@@ -814,7 +814,7 @@ function renderSettings(body) {
       } }, 'Add'))));
   } else {
     body.append(section('Virtual devices', null, null,
-      el('div', { class: 'note' }, 'Not on Windows yet: making new devices that other apps can pick needs a signed audio driver. For now, SoundSocket can capture any mic, app or speaker and send it to any real output.')));
+      el('div', { class: 'note' }, 'Windows needs a signed driver for brand-new devices, so SoundSocket uses the Discord mic plug-in above instead: it lets apps hear SoundSocket through your real mic.')));
   }
 
   // Updates
