@@ -14,6 +14,7 @@
     <!-- COM interop (Windows audio) needs these left on -->
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <PublishTrimmed>false</PublishTrimmed>
+    <ApplicationIcon>..\..\assets\soundsocket.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

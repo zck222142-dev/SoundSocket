@@ -62,9 +62,16 @@ public sealed class Updater
         return new Version(v.Major, v.Minor, Math.Max(0, v.Build));
     }
 
+    /// <summary>True when SoundSocket was installed from the .deb package (lives in /opt, owned by root).</summary>
+    public static bool IsDebInstall =>
+        OperatingSystem.IsLinux() && File.Exists("/var/lib/dpkg/info/soundsocket.list")
+        && AppPaths.InstallDir.TrimEnd('/').Equals("/opt/soundsocket", StringComparison.Ordinal);
+
     /// <summary>The release file name for this computer.</summary>
     public static string AssetName =>
-        OperatingSystem.IsWindows() ? "SoundSocket-win-x64.zip" : "SoundSocket-linux-x64.tar.gz";
+        OperatingSystem.IsWindows() ? "SoundSocket-win-x64.zip"
+        : IsDebInstall ? "SoundSocket-linux-x64.deb"
+        : "SoundSocket-linux-x64.tar.gz";
 
     public async Task<UpdateStatus> CheckAsync()
     {
@@ -127,6 +134,11 @@ public sealed class Updater
         try
         {
             var installDir = AppPaths.InstallDir.TrimEnd(Path.DirectorySeparatorChar);
+            if (IsDebInstall)
+            {
+                await ApplyDebAsync(asset.BrowserDownloadUrl, installDir);
+                return true;
+            }
             if (!CanWrite(installDir))
                 throw new InvalidOperationException($"SoundSocket can't write to {installDir}. Move it to a folder you own (like Documents or your home folder).");
 
@@ -173,6 +185,40 @@ public sealed class Updater
         {
             Status.Busy = false;
         }
+    }
+
+    /// <summary>
+    /// Linux .deb installs: download the new package, then after SoundSocket closes, install it with
+    /// the system's package tool (Linux shows a password box) and reopen SoundSocket.
+    /// </summary>
+    private async Task ApplyDebAsync(string url, string installDir)
+    {
+        var work = Path.Combine(Path.GetTempPath(), "soundsocket-update");
+        if (Directory.Exists(work)) Directory.Delete(work, true);
+        Directory.CreateDirectory(work);
+        var deb = Path.Combine(work, "soundsocket.deb");
+
+        Status.Stage = "Downloading…";
+        await using (var src = await _http.GetStreamAsync(url))
+        await using (var dst = File.Create(deb))
+            await src.CopyToAsync(dst);
+
+        if (!File.Exists("/usr/bin/pkexec"))
+            throw new InvalidOperationException($"Can't ask for your password here. Install the update by hand: sudo apt install {deb}");
+
+        Status.Stage = "Restarting…";
+        int pid = Environment.ProcessId;
+        var script = Path.Combine(work, "update.sh");
+        File.WriteAllText(script,
+            "#!/bin/sh\n" +
+            $"while kill -0 {pid} 2>/dev/null; do sleep 0.5; done\n" +
+            // apt also installs anything new the package needs; fall back to dpkg if apt isn't there.
+            $"pkexec sh -c 'apt-get install -y --allow-downgrades \"{deb}\" || dpkg -i \"{deb}\"'\n" +
+            // Reopen SoundSocket either way (even if the password box was cancelled).
+            $"nohup \"{installDir}/SoundSocket\" --updated >/dev/null 2>&1 &\n");
+        var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = work };
+        psi.ArgumentList.Add(script);
+        Process.Start(psi);
     }
 
     private static void StartSwapScript(string work, string staging, string installDir, string exeName)

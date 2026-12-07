@@ -95,6 +95,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
     if (!background && !updated) BrowserLauncher.Open(url);
 
     if (state.Settings.CheckUpdatesOnStart) _ = state.Updater.CheckAsync();
+    InstallInfo.RefreshWindowsVersion(state.Updater.Status.Current);
     Log.Info($"Ready at {url}");
 });
 

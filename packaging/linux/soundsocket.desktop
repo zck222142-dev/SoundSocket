@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SoundSocket
+GenericName=Audio Router
+Comment=Send any audio anywhere on your PC
+Exec=/opt/soundsocket/SoundSocket
+Icon=soundsocket
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=audio;routing;mixer;voicemeeter;recorder;equalizer;
+StartupNotify=false

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SoundSocket-Setup.exe: our own Windows installer (WinForms, Microsoft's UI library). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- lets the Linux CI machine build this Windows-only project too -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SoundSocket-Setup</AssemblyName>
+    <RootNamespace>SoundSocket.Setup</RootNamespace>
+    <ApplicationIcon>..\..\assets\soundsocket.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\icon-256.png" LogicalName="icon.png" />
+  </ItemGroup>
+
+  <!-- The release build passes -p:PayloadZip=...\SoundSocket-win-x64.zip so the app files go inside the setup exe. -->
+  <ItemGroup Condition="'$(PayloadZip)' != '' and Exists('$(PayloadZip)')">
+    <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip" />
+  </ItemGroup>
+
+</Project>

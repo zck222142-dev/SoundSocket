@@ -110,3 +110,21 @@ public static class BrowserLauncher
         return null;
     }
 }
+
+/// <summary>Keeps the version shown in Windows' "Installed apps" list correct after a self-update.</summary>
+public static class InstallInfo
+{
+    public static void RefreshWindowsVersion(string version)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\SoundSocket", writable: true);
+            if (key == null) return; // not installed with the installer
+            var location = key.GetValue("InstallLocation") as string;
+            if (location == null || !string.Equals(Path.GetFullPath(location).TrimEnd('\\'), AppPaths.InstallDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+            if (key.GetValue("DisplayVersion") as string != version) key.SetValue("DisplayVersion", version);
+        }
+        catch { }
+    }
+}

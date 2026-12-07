@@ -51,11 +51,25 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path out/win-x64/* -DestinationPath SoundSocket-win-x64.zip
 
+      # The installer: the app's files go inside SoundSocket-Setup.exe.
+      # (The zip above is still published: the in-app Update button uses it.)
+      - name: Build installer (Windows)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          dotnet publish src/SoundSocket.Setup/SoundSocket.Setup.csproj -c Release -r win-x64 `
+            --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true -p:Version=$env:VERSION `
+            "-p:PayloadZip=$env:GITHUB_WORKSPACE\SoundSocket-win-x64.zip" -o out/setup
+          Copy-Item out/setup/SoundSocket-Setup.exe SoundSocket-Setup.exe
+
       - name: Package (Linux)
         if: matrix.rid == 'linux-x64'
         run: |
           chmod +x out/linux-x64/SoundSocket
           tar -czf SoundSocket-linux-x64.tar.gz -C out/linux-x64 .
+          # The Linux installer (.deb): double-click on Ubuntu, Mint, Pop!_OS, Debian…
+          bash packaging/linux/build-deb.sh "$VERSION" out/linux-x64 SoundSocket-linux-x64.deb
 
       - uses: actions/upload-artifact@v4
         with:

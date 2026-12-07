@@ -19,13 +19,20 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
 
 ## Install
 
-1. Download the newest release from the [Releases page](https://github.com/zck222142-dev/soundsocket/releases):
-   - Windows: `SoundSocket-win-x64.zip`
-   - Linux: `SoundSocket-linux-x64.tar.gz`
-2. Unzip it into a folder you own, such as `Documents\SoundSocket` or `~/Apps/SoundSocket`. Don't use Program Files, because SoundSocket needs to be able to update itself there.
-3. Run `SoundSocket` (`SoundSocket.exe` on Windows). The window opens on its own.
+Go to the [Releases page](https://github.com/zck222142-dev/soundsocket/releases/latest) and download the installer for your system:
 
-The window is a page that SoundSocket serves only on your own PC (`http://127.0.0.1:8417`). Other computers can't reach it. On Windows it opens in Microsoft Edge's app mode, so it looks like a normal window. If you close the window, audio keeps running. Run SoundSocket again to bring the window back. To stop SoundSocket completely, use **Settings → Quit**.
+| System | Download | Then |
+|---|---|---|
+| **Windows 10 / 11** | `SoundSocket-Setup.exe` | Double-click it and press **Install**. |
+| **Linux** (Ubuntu, Mint, Pop!_OS, Debian…) | `SoundSocket-linux-x64.deb` | Double-click it and press **Install** in the Software app. |
+| Other Linux | `SoundSocket-linux-x64.tar.gz` | Unpack anywhere and run `SoundSocket`. |
+
+After that, SoundSocket is in your Start menu / apps menu like any other app.
+
+- **Windows:** it installs just for you (no admin prompt) and shows up in **Settings → Apps → Installed apps**, where you can uninstall it. Windows may show a blue "Windows protected your PC" box because the installer isn't code-signed. Click **More info → Run anyway**.
+- **Linux:** remove it like any other app from the Software app, or with `sudo apt remove soundsocket`.
+
+The window is a page that SoundSocket serves only on your own PC (`http://127.0.0.1:8417`). Other computers can't reach it. If you close the window, audio keeps running. Open SoundSocket again to bring the window back. To stop it completely, use **Settings → Quit**.
 
 ## Using it
 
@@ -36,7 +43,7 @@ The window is a page that SoundSocket serves only on your own PC (`http://127.0.
 
 ### Updating
 
-When a new version is out, an **Update** button appears in the top bar. Press it. SoundSocket downloads the update, closes, swaps its files and opens again.
+When a new version is out, an **Update** button appears in the top bar. Press it. SoundSocket downloads the update, closes, installs it and opens again. On Linux you'll be asked for your password once.
 
 ### Hotkeys on Linux
 
@@ -69,7 +76,7 @@ On Linux you also need `libpulse` and `pactl`. Almost every desktop distro alrea
 
 Bump `<Version>` in `src/SoundSocket/SoundSocket.csproj`. Then on GitHub, go to **Releases → Draft a new release**, type a new tag like `v0.2.0`, and press **Publish release**.
 
-GitHub Actions then builds the Windows and Linux versions and attaches them to the release. This takes about 3 minutes. After that, everyone's Update button offers the new version.
+GitHub Actions then builds the Windows installer, the Linux .deb and the other files, and attaches them to the release. This takes about 3 minutes. After that, everyone's Update button offers the new version.
 
 ## How it's made
 
