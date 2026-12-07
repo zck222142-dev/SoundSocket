@@ -22,6 +22,8 @@
 #include <new>
 #include <cwctype>
 #include <cstring>
+#include <cstdio>
+#include <cwchar>
 #include "SharedLayout.h"
 
 // {BBD65C7C-72C1-49D3-AE98-81AEB55D3A08}
