@@ -200,6 +200,118 @@ public class PedalTests
 }
 
 [TestClass]
+public class NewPedalTests
+{
+    private static double Rms(ReadOnlySpan<float> x)
+    {
+        double sum = 0;
+        foreach (var v in x) sum += v * v;
+        return 20 * Math.Log10(Math.Sqrt(sum / Math.Max(1, x.Length)) + 1e-12);
+    }
+
+    [TestMethod]
+    public void FftRoundTrip()
+    {
+        var rng = new Random(3);
+        var re = Enumerable.Range(0, 512).Select(_ => rng.NextDouble() - 0.5).ToArray();
+        var orig = (double[])re.Clone();
+        var im = new double[512];
+        Fft.Transform(re, im, false);
+        Fft.Transform(re, im, true);
+        for (int i = 0; i < 512; i++) Assert.AreEqual(orig[i], re[i], 1e-9);
+    }
+
+    [TestMethod]
+    public void NoiseSuppressorTurnsDownHissButKeepsVoice()
+    {
+        var rng = new Random(1);
+        int n = 48000 * 4;
+        var noisy = new float[n * 2];
+        var tone = new float[n * 2];
+        for (int i = 0; i < n; i++)
+        {
+            double t = i / 48000.0;
+            // Gaussian-ish hiss around -40 dB, and a "voice" tone that starts at 2 s
+            double hiss = (rng.NextDouble() + rng.NextDouble() + rng.NextDouble() - 1.5) * 0.02;
+            double v = t > 2 ? 0.1 * Math.Sin(2 * Math.PI * 440 * t) : 0;
+            noisy[2 * i] = noisy[2 * i + 1] = (float)(hiss + v);
+            tone[2 * i] = tone[2 * i + 1] = (float)v;
+        }
+        double hissIn = Rms(noisy.AsSpan(48000 * 2, 48000 * 2));
+        var ns = new NoiseSuppressor();
+        ns.Process(noisy);
+        double hissOut = Rms(noisy.AsSpan(48000 * 2 + NoiseSuppressor.Latency * 2, 48000 * 2));
+        Assert.IsTrue(hissOut < hissIn - 6, $"hiss {hissIn:F1} -> {hissOut:F1} dB");
+
+        double voiceIn = Rms(tone.AsSpan(48000 * 6, 48000 * 2 - NoiseSuppressor.Latency * 2));
+        double voiceOut = Rms(noisy.AsSpan(48000 * 6 + NoiseSuppressor.Latency * 2, 48000 * 2 - NoiseSuppressor.Latency * 2));
+        Assert.AreEqual(voiceIn, voiceOut, 1.0, "voice level should be kept");
+    }
+
+    [TestMethod]
+    public void DuckerLowersMainWhileTriggerIsLoud()
+    {
+        var d = new Ducker();
+        d.Update(new DuckerConfig { ThresholdDb = -40, AmountDb = -20, AttackMs = 5, HoldMs = 0, ReleaseMs = 50 });
+        var music = Enumerable.Repeat(0.5f, 9600).ToArray();
+        d.SetSidechain(Enumerable.Repeat(0.3f, 9600).ToArray()); // talking
+        d.Process(music);
+        Assert.AreEqual(0.05f, music[^1], 0.005f);
+
+        var music2 = Enumerable.Repeat(0.5f, 48000).ToArray();
+        d.SetSidechain(new float[48000]); // quiet
+        d.Process(music2);
+        Assert.AreEqual(0.5f, music2[^1], 0.01f);
+    }
+
+    [TestMethod]
+    public void StereoToolModes()
+    {
+        var st = new StereoTool();
+        float[] Run(string mode) { st.Update(new StereoConfig { Mode = mode }); var x = new[] { 1f, 0f }; st.Process(x); return x; }
+        CollectionAssert.AreEqual(new[] { 0.5f, 0.5f }, Run(StereoModes.Mono));
+        CollectionAssert.AreEqual(new[] { 1f, 1f }, Run(StereoModes.LeftOnly));
+        CollectionAssert.AreEqual(new[] { 0f, 1f }, Run(StereoModes.Swap));
+        st.Update(new StereoConfig { Pan = -1 });
+        var p = new[] { 1f, 1f }; st.Process(p);
+        CollectionAssert.AreEqual(new[] { 1f, 0f }, p);
+    }
+
+    [TestMethod]
+    public void DelayEchoesAfterTheSetTime()
+    {
+        var d = new Delay();
+        d.Update(new DelayConfig { TimeMs = 10, Feedback = 0, Mix = 0.5 }); // 480 samples
+        var x = new float[2000];
+        x[0] = x[1] = 1f; // a click
+        d.Process(x);
+        Assert.AreEqual(1f, x[0]);
+        Assert.AreEqual(0.5f, x[480 * 2], 1e-6);
+        Assert.AreEqual(0f, x[100 * 2]);
+
+        d.Update(new DelayConfig { TimeMs = 10, DelayOnly = true });
+        var y = new float[2000];
+        y[0] = 1f;
+        d.Process(y);
+        Assert.AreEqual(0f, y[0]);
+    }
+
+    [TestMethod]
+    public void TriggerSocketOnlyOnDucker()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "duck", Type = NodeTypes.Ducker });
+        s.Graph.Nodes.Add(new NodeConfig { Id = "music", Type = NodeTypes.Loopback });
+        s.Graph.Links.Add(new LinkConfig { From = "music", To = "duck" });
+        s.Graph.Links.Add(new LinkConfig { From = "mic", To = "duck", ToPort = Ports.Side });
+        s.Graph.Links.Add(new LinkConfig { From = "mic", To = "speakers", ToPort = Ports.Side }); // not a ducker
+        SettingsStore.Normalize(s);
+        Assert.AreEqual(Ports.Side, s.Graph.Links.Single(l => l.To == "duck" && l.From == "mic").ToPort);
+        Assert.IsNull(s.Graph.Links.Single(l => l.To == "speakers").ToPort);
+    }
+}
+
+[TestClass]
 public class MiscTests
 {
     [TestMethod]

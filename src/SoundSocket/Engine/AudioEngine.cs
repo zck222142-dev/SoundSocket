@@ -150,12 +150,14 @@ internal sealed class EffectRt : IPushTarget
     public IPushTarget[] Outputs = [];
     public volatile bool Bypass;
 
-    // Only for pedals with 2+ wires in: they mix their inputs on their own clock.
+    // Only for clocked pedals (2+ wires in, or a Ducker): they mix their inputs on their own clock.
     public LinkRt[] Inputs = [];
+    public LinkRt[] SideInputs = []; // Ducker trigger socket
     public IAudioStream? Pump;
 
     private float[] _work = new float[8192];
     private float[] _scratch = new float[8192];
+    private float[] _side = new float[8192];
 
     public EffectRt(NodeConfig node)
     {
@@ -181,6 +183,14 @@ internal sealed class EffectRt : IPushTarget
         if (_scratch.Length < buf.Length) _scratch = new float[buf.Length * 2];
         var inputs = Inputs;
         for (int i = 0; i < inputs.Length; i++) inputs[i].MixInto(buf, _scratch);
+
+        var sides = SideInputs;
+        if (_side.Length < buf.Length) _side = new float[buf.Length * 2];
+        var side = _side.AsSpan(0, buf.Length);
+        side.Clear();
+        for (int i = 0; i < sides.Length; i++) sides[i].MixInto(side, _scratch);
+        Pedal.SetSidechain(side);
+
         Push(buf);
     }
 }
@@ -390,7 +400,7 @@ public sealed class AudioEngine : IDisposable
         foreach (var n in s.Graph.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal))
             parts.Add($"n:{n.Id}|{n.Type}|{(NodeTypes.IsEffect(n.Type) ? "" : Dev(n.DeviceId))}");
         foreach (var l in s.Graph.Links.OrderBy(l => l.Id, StringComparer.Ordinal))
-            parts.Add($"l:{l.Id}|{l.From}>{l.To}");
+            parts.Add($"l:{l.Id}|{l.From}>{l.To}|{l.ToPort}");
         parts.Add($"m:{s.MonitorEnabled}|{Dev(s.MonitorDeviceId)}");
         parts.Add($"r:{s.RecordingsFolder}");
         return string.Join("\n", parts);
@@ -412,13 +422,17 @@ public sealed class AudioEngine : IDisposable
         }
 
         // Pedals with 2+ wires in mix them on their own clock ("mixing pedals").
+        // A Ducker always does, because its trigger comes from a different source.
         var wiresIn = s.Graph.Links.GroupBy(l => l.To).ToDictionary(g => g.Key, g => g.Count());
-        bool IsMixing(string id) => wiresIn.TryGetValue(id, out var c) && c >= 2;
+        bool IsMixing(string id) =>
+            (effects.TryGetValue(id, out var e) && e.Node.Type == NodeTypes.Ducker)
+            || (wiresIn.TryGetValue(id, out var c) && c >= 2);
 
         var outputs = new Dictionary<string, List<IPushTarget>>();
         foreach (var id in sources.Keys.Concat(effects.Keys)) outputs[id] = [];
         var sinkLinks = sinks.Keys.ToDictionary(k => k, _ => new List<LinkRt>());
         var mixInputs = effects.Keys.ToDictionary(k => k, _ => new List<LinkRt>());
+        var sideInputs = effects.Keys.ToDictionary(k => k, _ => new List<LinkRt>());
         _edges = [];
 
         foreach (var l in s.Graph.Links)
@@ -437,7 +451,7 @@ public sealed class AudioEngine : IDisposable
                 {
                     var lr = new LinkRt(l.Id);
                     outList.Add(lr);
-                    mixInputs[l.To].Add(lr);
+                    (l.ToPort == Ports.Side ? sideInputs : mixInputs)[l.To].Add(lr);
                     _edges[l.Id] = lr;
                 }
                 else
@@ -467,7 +481,12 @@ public sealed class AudioEngine : IDisposable
         }
 
         foreach (var (id, src) in sources) src.Outputs = outputs[id].ToArray();
-        foreach (var (id, fx) in effects) { fx.Outputs = outputs[id].ToArray(); fx.Inputs = mixInputs[id].ToArray(); }
+        foreach (var (id, fx) in effects)
+        {
+            fx.Outputs = outputs[id].ToArray();
+            fx.Inputs = mixInputs[id].ToArray();
+            fx.SideInputs = sideInputs[id].ToArray();
+        }
         foreach (var (id, sink) in sinks) sink.Links = sinkLinks[id].ToArray();
         _sources = sources.Values.ToList();
         _effects = effects.Values.ToList();
@@ -495,7 +514,7 @@ public sealed class AudioEngine : IDisposable
             }
         }
 
-        foreach (var fx in _effects.Where(f => f.Inputs.Length > 0))
+        foreach (var fx in _effects.Where(f => f.Inputs.Length > 0 || f.SideInputs.Length > 0))
         {
             var pump = new ClockedStream(fx.PumpFill, "SoundSocket mixing pedal");
             var id = fx.Node.Id;

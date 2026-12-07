@@ -137,6 +137,10 @@ public sealed class SettingsStore
             n.Fx.Eq.Bands ??= [];
             n.Fx.Compressor ??= new CompressorConfig();
             n.Fx.Limiter ??= new LimiterConfig();
+            n.Fx.Denoise ??= new DenoiseConfig();
+            n.Fx.Ducker ??= new DuckerConfig();
+            n.Fx.Stereo ??= new StereoConfig();
+            n.Fx.Delay ??= new DelayConfig();
             n.Name ??= "";
         }
         MigrateOldEffects(s.Graph);
@@ -146,11 +150,14 @@ public sealed class SettingsStore
         s.Graph.Nodes = nodes;
         var byId = nodes.ToDictionary(n => n.Id);
         var kept = new List<LinkConfig>();
-        foreach (var l in s.Graph.Links.GroupBy(l => (l.From, l.To)).Select(g => g.First()))
+        foreach (var l in s.Graph.Links)
         {
             if (l.From == l.To) continue;
             if (!byId.TryGetValue(l.From, out var a) || !byId.TryGetValue(l.To, out var b)) continue;
             if (!NodeTypes.HasOutput(a.Type) || !NodeTypes.HasInput(b.Type)) continue;
+            // Only a Ducker has a trigger socket.
+            if (l.ToPort != Ports.Side || b.Type != NodeTypes.Ducker) l.ToPort = null;
+            if (kept.Any(k => k.From == l.From && k.To == l.To && k.ToPort == l.ToPort)) continue;
             if (Reaches(kept, l.To, l.From)) continue; // would create a loop
             kept.Add(l);
         }

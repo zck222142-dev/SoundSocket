@@ -58,13 +58,18 @@ public static class NodeTypes
     public const string Eq = "eq";
     public const string Compressor = "compressor";
     public const string Limiter = "limiter";
+    public const string Denoise = "denoise";   // noise suppression
+    public const string Ducker = "ducker";     // lowers its input while the trigger input is loud
+    public const string Stereo = "stereo";     // mono / swap / pan / width
+    public const string Delay = "delay";       // echo, or a plain delay for syncing
 
     // Destinations (wire in only)
     public const string Output = "output";     // speakers / headphones / any output
     public const string Recorder = "recorder"; // writes a .wav file
 
     public static bool IsSource(string type) => type is Input or Loopback or App;
-    public static bool IsEffect(string type) => type is Gate or Eq or Compressor or Limiter;
+    public static bool IsEffect(string type) =>
+        type is Gate or Eq or Compressor or Limiter or Denoise or Ducker or Stereo or Delay;
     public static bool IsSink(string type) => type is Output or Recorder;
 
     /// <summary>Has a socket on the right (wires can start here).</summary>
@@ -99,6 +104,13 @@ public sealed class LinkConfig
     public string To { get; set; } = "";
     public double GainDb { get; set; }
     public bool Muted { get; set; }
+    /// <summary>Which socket on the receiving node: null = the normal input, "side" = a Ducker's trigger.</summary>
+    public string? ToPort { get; set; }
+}
+
+public static class Ports
+{
+    public const string Side = "side";
 }
 
 public sealed class FxConfig
@@ -107,6 +119,58 @@ public sealed class FxConfig
     public EqConfig Eq { get; set; } = new();
     public CompressorConfig Compressor { get; set; } = new();
     public LimiterConfig Limiter { get; set; } = new();
+    public DenoiseConfig Denoise { get; set; } = new();
+    public DuckerConfig Ducker { get; set; } = new();
+    public StereoConfig Stereo { get; set; } = new();
+    public DelayConfig Delay { get; set; } = new();
+}
+
+public sealed class DenoiseConfig
+{
+    /// <summary>How hard to push the noise down. 1 = normal.</summary>
+    public double Amount { get; set; } = 1;
+    /// <summary>The most it will turn noise down by.</summary>
+    public double ReductionDb { get; set; } = -20;
+}
+
+public sealed class DuckerConfig
+{
+    /// <summary>How loud the trigger (e.g. your mic) must be to start ducking.</summary>
+    public double ThresholdDb { get; set; } = -40;
+    /// <summary>How much to turn the main input down while ducking.</summary>
+    public double AmountDb { get; set; } = -15;
+    public double AttackMs { get; set; } = 40;
+    public double HoldMs { get; set; } = 400;
+    public double ReleaseMs { get; set; } = 700;
+}
+
+public static class StereoModes
+{
+    public const string Stereo = "stereo";
+    public const string Mono = "mono";
+    public const string LeftOnly = "left";   // use the left channel on both sides (mic only on left)
+    public const string RightOnly = "right";
+    public const string Swap = "swap";
+}
+
+public sealed class StereoConfig
+{
+    public string Mode { get; set; } = StereoModes.Stereo;
+    /// <summary>-1 = full left, 0 = center, 1 = full right.</summary>
+    public double Pan { get; set; }
+    /// <summary>0 = mono, 1 = normal, 2 = extra wide.</summary>
+    public double Width { get; set; } = 1;
+}
+
+public sealed class DelayConfig
+{
+    public double TimeMs { get; set; } = 300;
+    /// <summary>0..0.95: how much of each echo feeds the next one.</summary>
+    public double Feedback { get; set; } = 0.35;
+    /// <summary>0..1: echo level.</summary>
+    public double Mix { get; set; } = 0.35;
+    /// <summary>Only the delayed sound, no echo (for lining audio up with video).</summary>
+    public bool DelayOnly { get; set; }
 }
 
 public sealed class LimiterConfig

@@ -248,6 +248,293 @@ public sealed class Limiter
     }
 }
 
+/// <summary>Fast Fourier transform (radix-2). Splits sound into frequencies and back.</summary>
+public static class Fft
+{
+    /// <summary>In-place. Length must be a power of 2. Inverse also divides by the length.</summary>
+    public static void Transform(double[] re, double[] im, bool inverse)
+    {
+        int n = re.Length;
+        for (int i = 1, j = 0; i < n; i++)
+        {
+            int bit = n >> 1;
+            for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j)
+            {
+                (re[i], re[j]) = (re[j], re[i]);
+                (im[i], im[j]) = (im[j], im[i]);
+            }
+        }
+        for (int len = 2; len <= n; len <<= 1)
+        {
+            double ang = 2 * Math.PI / len * (inverse ? 1 : -1);
+            double wr = Math.Cos(ang), wi = Math.Sin(ang);
+            int half = len / 2;
+            for (int i = 0; i < n; i += len)
+            {
+                double cr = 1, ci = 0;
+                for (int j = 0; j < half; j++)
+                {
+                    int a = i + j, b = a + half;
+                    double vr = re[b] * cr - im[b] * ci, vi = re[b] * ci + im[b] * cr;
+                    re[b] = re[a] - vr; im[b] = im[a] - vi;
+                    re[a] += vr; im[a] += vi;
+                    double t = cr * wr - ci * wi;
+                    ci = cr * wi + ci * wr;
+                    cr = t;
+                }
+            }
+        }
+        if (inverse)
+            for (int i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+    }
+}
+
+/// <summary>
+/// Noise suppression by spectral subtraction: it keeps learning what the steady background noise
+/// (fans, hiss, hum) sounds like in each frequency, and turns those frequencies down when only noise
+/// is there. Adds about 5 ms of delay.
+/// </summary>
+public sealed class NoiseSuppressor
+{
+    private const int N = 512, H = 256, Bins = N / 2 + 1;
+    private const double NoiseBias = 2.5; // the minimum-tracker reads low; this corrects it
+
+    private readonly double[] _win = new double[N];
+    private readonly float[] _histL = new float[N], _histR = new float[N];
+    private readonly float[] _hopL = new float[H], _hopR = new float[H];
+    private readonly float[] _outL = new float[H], _outR = new float[H];
+    private readonly double[] _olaL = new double[N], _olaR = new double[N];
+    private readonly double[] _reL = new double[N], _imL = new double[N], _reR = new double[N], _imR = new double[N];
+    private readonly double[] _fast = new double[Bins], _slow = new double[Bins], _noise = new double[Bins], _gain = new double[Bins];
+    private readonly double _rise;
+    private double _amount = 1, _floor = 0.1;
+    private int _pos;
+    private bool _started;
+
+    public NoiseSuppressor()
+    {
+        for (int n = 0; n < N; n++) _win[n] = Math.Sqrt(0.5 * (1 - Math.Cos(2 * Math.PI * n / N)));
+        // The noise estimate may creep up 3 dB per second (so it follows a fan speeding up).
+        _rise = Math.Pow(10, 0.3 / (AudioFormat.SampleRate / (double)H));
+        Array.Fill(_gain, 1.0);
+        Update(new DenoiseConfig());
+    }
+
+    /// <summary>Delay this effect adds, in samples per channel.</summary>
+    public const int Latency = H;
+
+    public void Update(DenoiseConfig c)
+    {
+        _amount = Math.Clamp(c.Amount, 0, 3);
+        _floor = Db.ToGain(Math.Clamp(c.ReductionDb, -60, 0));
+    }
+
+    public void Process(Span<float> x)
+    {
+        for (int i = 0; i + 1 < x.Length; i += 2)
+        {
+            _hopL[_pos] = x[i];
+            _hopR[_pos] = x[i + 1];
+            x[i] = _outL[_pos];
+            x[i + 1] = _outR[_pos];
+            if (++_pos == H) { _pos = 0; Frame(); }
+        }
+    }
+
+    private void Frame()
+    {
+        Array.Copy(_histL, H, _histL, 0, N - H); Array.Copy(_hopL, 0, _histL, N - H, H);
+        Array.Copy(_histR, H, _histR, 0, N - H); Array.Copy(_hopR, 0, _histR, N - H, H);
+        for (int n = 0; n < N; n++)
+        {
+            _reL[n] = _histL[n] * _win[n]; _imL[n] = 0;
+            _reR[n] = _histR[n] * _win[n]; _imR[n] = 0;
+        }
+        Fft.Transform(_reL, _imL, false);
+        Fft.Transform(_reR, _imR, false);
+
+        for (int k = 0; k < Bins; k++)
+        {
+            double mr = (_reL[k] + _reR[k]) * 0.5, mi = (_imL[k] + _imR[k]) * 0.5;
+            double p = mr * mr + mi * mi;
+            if (!_started) { _fast[k] = _slow[k] = _noise[k] = p; }
+            _fast[k] = 0.6 * _fast[k] + 0.4 * p;    // what's there right now
+            _slow[k] = 0.92 * _slow[k] + 0.08 * p;  // steadier view, for learning the noise
+            _noise[k] = _slow[k] < _noise[k] ? _slow[k] : _noise[k] * _rise;
+            if (_noise[k] < 1e-14) _noise[k] = 1e-14;
+
+            double g = 1 - _amount * Math.Sqrt(NoiseBias * _noise[k] / (_fast[k] + 1e-20));
+            g = Math.Clamp(g, _floor, 1);
+            // open instantly (don't cut words), close smoothly (avoids "watery" artifacts)
+            _gain[k] = g > _gain[k] ? g : 0.65 * _gain[k] + 0.35 * g;
+
+            double gk = _gain[k];
+            _reL[k] *= gk; _imL[k] *= gk; _reR[k] *= gk; _imR[k] *= gk;
+            if (k > 0 && k < N / 2)
+            {
+                int m = N - k;
+                _reL[m] *= gk; _imL[m] *= gk; _reR[m] *= gk; _imR[m] *= gk;
+            }
+        }
+        _started = true;
+
+        Fft.Transform(_reL, _imL, true);
+        Fft.Transform(_reR, _imR, true);
+        for (int n = 0; n < N; n++)
+        {
+            _olaL[n] += _reL[n] * _win[n];
+            _olaR[n] += _reR[n] * _win[n];
+        }
+        for (int n = 0; n < H; n++)
+        {
+            _outL[n] = (float)_olaL[n];
+            _outR[n] = (float)_olaR[n];
+        }
+        Array.Copy(_olaL, H, _olaL, 0, N - H); Array.Clear(_olaL, N - H, H);
+        Array.Copy(_olaR, H, _olaR, 0, N - H); Array.Clear(_olaR, N - H, H);
+    }
+}
+
+/// <summary>Ducker: turns its main input down while the trigger (side) input is loud.</summary>
+public sealed class Ducker
+{
+    private float _thr, _duck, _attack, _release, _envRelease;
+    private int _holdSamples, _holdLeft;
+    private float _env, _gain = 1;
+    private float[] _side = [];
+    private int _sideLen;
+
+    public Ducker() => Update(new DuckerConfig());
+
+    public void Update(DuckerConfig c)
+    {
+        _thr = Db.ToGain(c.ThresholdDb);
+        _duck = Db.ToGain(Math.Min(0, c.AmountDb));
+        _attack = Db.TimeCoef(Math.Max(1, c.AttackMs));
+        _release = Db.TimeCoef(Math.Max(1, c.ReleaseMs));
+        _envRelease = Db.TimeCoef(20);
+        _holdSamples = (int)(Math.Max(0, c.HoldMs) * 0.001 * AudioFormat.SampleRate);
+    }
+
+    public bool IsDucking => _gain < 0.99f;
+
+    /// <summary>Gives the trigger audio for the next Process call.</summary>
+    public void SetSidechain(ReadOnlySpan<float> side)
+    {
+        if (_side.Length < side.Length) _side = new float[side.Length * 2];
+        side.CopyTo(_side);
+        _sideLen = side.Length;
+    }
+
+    public void Process(Span<float> x)
+    {
+        for (int i = 0; i + 1 < x.Length; i += 2)
+        {
+            float level = i + 1 < _sideLen ? Math.Max(Math.Abs(_side[i]), Math.Abs(_side[i + 1])) : 0f;
+            _env = level > _env ? level : _env * _envRelease + level * (1 - _envRelease);
+
+            if (_env >= _thr) _holdLeft = _holdSamples;
+            else if (_holdLeft > 0) _holdLeft--;
+
+            float target = (_env >= _thr || _holdLeft > 0) ? _duck : 1f;
+            float coef = target < _gain ? _attack : _release;
+            _gain = target + (_gain - target) * coef;
+
+            x[i] *= _gain;
+            x[i + 1] *= _gain;
+        }
+        _sideLen = 0; // trigger audio is used once
+    }
+}
+
+/// <summary>Stereo tools: mono, use one side only, swap, width and pan.</summary>
+public sealed class StereoTool
+{
+    private string _mode = StereoModes.Stereo;
+    private float _width = 1, _panL = 1, _panR = 1;
+
+    public void Update(StereoConfig c)
+    {
+        _mode = c.Mode ?? StereoModes.Stereo;
+        _width = (float)Math.Clamp(c.Width, 0, 2);
+        float pan = (float)Math.Clamp(c.Pan, -1, 1);
+        _panL = Math.Min(1f, 1f - pan);
+        _panR = Math.Min(1f, 1f + pan);
+    }
+
+    public void Process(Span<float> x)
+    {
+        for (int i = 0; i + 1 < x.Length; i += 2)
+        {
+            float l = x[i], r = x[i + 1];
+            switch (_mode)
+            {
+                case StereoModes.Mono: l = r = (l + r) * 0.5f; break;
+                case StereoModes.LeftOnly: r = l; break;
+                case StereoModes.RightOnly: l = r; break;
+                case StereoModes.Swap: (l, r) = (r, l); break;
+            }
+            if (_width != 1f)
+            {
+                float mid = (l + r) * 0.5f, sideS = (l - r) * 0.5f * _width;
+                l = mid + sideS;
+                r = mid - sideS;
+            }
+            x[i] = l * _panL;
+            x[i + 1] = r * _panR;
+        }
+    }
+}
+
+/// <summary>Delay / echo. With "delay only" it's a plain delay for lining audio up with video.</summary>
+public sealed class Delay
+{
+    private const int MaxMs = 2000;
+    private readonly float[] _bufL = new float[AudioFormat.SampleRate * MaxMs / 1000 + 1];
+    private readonly float[] _bufR = new float[AudioFormat.SampleRate * MaxMs / 1000 + 1];
+    private int _write, _delay = AudioFormat.SampleRate * 300 / 1000;
+    private float _feedback = 0.35f, _mix = 0.35f;
+    private bool _delayOnly;
+
+    public void Update(DelayConfig c)
+    {
+        _delay = Math.Clamp((int)(c.TimeMs * 0.001 * AudioFormat.SampleRate), 1, _bufL.Length - 1);
+        _feedback = (float)Math.Clamp(c.Feedback, 0, 0.95);
+        _mix = (float)Math.Clamp(c.Mix, 0, 1);
+        _delayOnly = c.DelayOnly;
+    }
+
+    public void Process(Span<float> x)
+    {
+        int size = _bufL.Length;
+        for (int i = 0; i + 1 < x.Length; i += 2)
+        {
+            int read = _write - _delay;
+            if (read < 0) read += size;
+            float dl = _bufL[read], dr = _bufR[read];
+            float inL = x[i], inR = x[i + 1];
+
+            if (_delayOnly)
+            {
+                _bufL[_write] = inL;
+                _bufR[_write] = inR;
+                x[i] = dl;
+                x[i + 1] = dr;
+            }
+            else
+            {
+                _bufL[_write] = inL + dl * _feedback;
+                _bufR[_write] = inR + dr * _feedback;
+                x[i] = inL + dl * _mix;
+                x[i + 1] = inR + dr * _mix;
+            }
+            if (++_write == size) _write = 0;
+        }
+    }
+}
+
 /// <summary>One effect pedal. Which effect it runs depends on the node type.</summary>
 public sealed class PedalProcessor
 {
@@ -256,6 +543,10 @@ public sealed class PedalProcessor
     private readonly Equalizer? _eq;
     private readonly Compressor? _comp;
     private readonly Limiter? _limiter;
+    private readonly NoiseSuppressor? _denoise;
+    private readonly Ducker? _ducker;
+    private readonly StereoTool? _stereo;
+    private readonly Delay? _delay;
 
     public PedalProcessor(string type)
     {
@@ -266,6 +557,10 @@ public sealed class PedalProcessor
             case NodeTypes.Eq: _eq = new Equalizer(); break;
             case NodeTypes.Compressor: _comp = new Compressor(); break;
             case NodeTypes.Limiter: _limiter = new Limiter(); break;
+            case NodeTypes.Denoise: _denoise = new NoiseSuppressor(); break;
+            case NodeTypes.Ducker: _ducker = new Ducker(); break;
+            case NodeTypes.Stereo: _stereo = new StereoTool(); break;
+            case NodeTypes.Delay: _delay = new Delay(); break;
         }
     }
 
@@ -277,7 +572,14 @@ public sealed class PedalProcessor
         _eq?.Update(cfg.Eq);
         _comp?.Update(cfg.Compressor);
         _limiter?.Update(cfg.Limiter);
+        _denoise?.Update(cfg.Denoise);
+        _ducker?.Update(cfg.Ducker);
+        _stereo?.Update(cfg.Stereo);
+        _delay?.Update(cfg.Delay);
     }
+
+    /// <summary>Ducker only: the trigger audio for the next block.</summary>
+    public void SetSidechain(ReadOnlySpan<float> side) => _ducker?.SetSidechain(side);
 
     public void Process(Span<float> x)
     {
@@ -285,5 +587,9 @@ public sealed class PedalProcessor
         _eq?.Process(x);
         _comp?.Process(x);
         _limiter?.Process(x);
+        _denoise?.Process(x);
+        _ducker?.Process(x);
+        _stereo?.Process(x);
+        _delay?.Process(x);
     }
 }

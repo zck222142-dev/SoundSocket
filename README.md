@@ -1,6 +1,6 @@
 # SoundSocket
 
-Send any audio anywhere on your PC. SoundSocket takes sound from any input (a mic, everything playing on a speaker, or a single app) and sends it to any output, with effect pedals (noise gate, equalizer, compressor, limiter) you plug in between them like a guitar rig.
+Send any audio anywhere on your PC. SoundSocket takes sound from any input (a mic, everything playing on a speaker, or a single app) and sends it to any output, with effect pedals (noise suppression, noise gate, equalizer, compressor, limiter, ducker, stereo tools, delay/echo) you plug in between them like a guitar rig.
 
 It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's own audio systems. You don't need to install any drivers.
 
@@ -8,7 +8,16 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
 
 - **Node graph routing**: drag wires from sources to destinations. One source can go to many outputs, and many sources can mix into one.
 - **Sources**: microphones and line-ins, **speaker capture** (everything playing on an output), and **app audio** (just one app, Windows 11).
-- **Effect pedals**: noise gate, 6-band equalizer (with low cut), compressor and limiter. Each one is its own node with a wire in, a wire out and a footswitch. Chain them like `Mic → Gate → EQ → Compressor → Headphones`, split one chain to several outputs, or wire several sources into one pedal to mix them.
+- **Effect pedals**: each one is its own node with a wire in, a wire out and a footswitch. Chain them like `Mic → Noise suppression → Gate → EQ → Compressor → Headphones`, split one chain to several outputs, or wire several sources into one pedal to mix them.
+  - 🧹 **Noise suppression**: learns your background noise (fans, hiss, hum) and removes it.
+  - 🚪 **Noise gate**: silences quiet noise between words.
+  - 🎚 **Equalizer**: 6 bands plus low cut.
+  - 🗜 **Compressor**: evens out the volume.
+  - 🧱 **Limiter**: nothing gets louder than the ceiling.
+  - 🦆 **Ducker**: music or game audio gets quieter while you talk. Wire your mic into its pink trigger socket.
+  - ↔️ **Stereo tools**: mono, left only/right only (fixes one-sided mics), swap, pan, width.
+  - 🔁 **Delay / Echo**: echoes, or a plain delay to line audio up with video.
+- **Big canvas**: drag the background to move around, scroll to zoom, ⤢ to fit everything.
 - **Recorder**: add a Recorder node, wire things into it, press Record. Saves `.wav` files.
 - **Audio monitoring** (optional): hear any source in your headphones with one button.
 - **Restart audio engine** button and hotkey. The engine also restarts by itself when a device is unplugged or plugged back in.

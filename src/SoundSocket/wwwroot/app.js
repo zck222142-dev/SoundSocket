@@ -41,6 +41,88 @@ let sel = null; // { kind: 'node' | 'link', id }
 let side = null; // { kind: 'fx' | 'link' | 'settings', id }
 
 const NODE_W = 250;
+
+// Canvas view: drag the background to pan, scroll to zoom. Remembered per browser.
+let view = { x: 0, y: 0, z: 1 };
+try { const v = JSON.parse(localStorage.getItem('soundsocket.view')); if (v && isFinite(v.x) && isFinite(v.y) && isFinite(v.z)) view = v; } catch { }
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+function applyView() {
+  $('#world').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+  const c = $('#canvas');
+  c.style.backgroundSize = `${22 * view.z}px ${22 * view.z}px`;
+  c.style.backgroundPosition = `${view.x}px ${view.y}px`;
+  $('#z-reset').textContent = Math.round(view.z * 100) + '%';
+  try { localStorage.setItem('soundsocket.view', JSON.stringify(view)); } catch { }
+}
+/** Screen position → position on the canvas (node coordinates). */
+function toWorld(cx, cy) {
+  const r = $('#canvas').getBoundingClientRect();
+  return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z };
+}
+function zoomAt(cx, cy, factor) {
+  const r = $('#canvas').getBoundingClientRect();
+  const mx = cx - r.left, my = cy - r.top;
+  const z = clamp(view.z * factor, 0.25, 2.5);
+  view.x = mx - (mx - view.x) * (z / view.z);
+  view.y = my - (my - view.y) * (z / view.z);
+  view.z = z;
+  applyView();
+}
+function zoomCenter(factor) {
+  const r = $('#canvas').getBoundingClientRect();
+  zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
+}
+function fitView() {
+  const divs = [...document.querySelectorAll('.node')];
+  if (!divs.length) { view = { x: 0, y: 0, z: 1 }; applyView(); return; }
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (const d of divs) {
+    const n = nodeById(d.dataset.id);
+    if (!n) continue;
+    x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y);
+    x2 = Math.max(x2, n.x + d.offsetWidth); y2 = Math.max(y2, n.y + d.offsetHeight);
+  }
+  const r = $('#canvas').getBoundingClientRect(), pad = 50;
+  const z = clamp(Math.min((r.width - pad * 2) / (x2 - x1), (r.height - pad * 2) / (y2 - y1)), 0.25, 1);
+  view = { z, x: (r.width - (x2 - x1) * z) / 2 - x1 * z, y: (r.height - (y2 - y1) * z) / 2 - y1 * z };
+  applyView();
+}
+function setupCanvas() {
+  const c = $('#canvas');
+  const isBackground = t => ['canvas', 'world', 'nodes', 'wires'].includes(t.id);
+  c.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+  c.addEventListener('mousedown', e => {
+    // Left-drag on empty space, or middle-drag anywhere, moves the view.
+    if (!(e.button === 1 || (e.button === 0 && isBackground(e.target)))) return;
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY, ox = view.x, oy = view.y;
+    let moved = false;
+    c.classList.add('panning');
+    const move = ev => {
+      if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) moved = true;
+      view.x = ox + ev.clientX - sx;
+      view.y = oy + ev.clientY - sy;
+      applyView();
+    };
+    const up = () => {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+      c.classList.remove('panning');
+      if (!moved && e.button === 0) select(null); // a plain click on empty space clears the selection
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  });
+  $('#z-in').onclick = () => zoomCenter(1.2);
+  $('#z-out').onclick = () => zoomCenter(1 / 1.2);
+  $('#z-reset').onclick = () => zoomCenter(1 / view.z);
+  $('#z-fit').onclick = fitView;
+  applyView();
+}
 const TYPES = {
   input:      { label: 'Mic / Input',     icon: '🎤', kind: 'src' },
   loopback:   { label: 'Speaker capture', icon: '🔊', kind: 'src' },
@@ -49,6 +131,10 @@ const TYPES = {
   eq:         { label: 'Equalizer',       icon: '🎚', kind: 'fx' },
   compressor: { label: 'Compressor',      icon: '🗜', kind: 'fx' },
   limiter:    { label: 'Limiter',         icon: '🧱', kind: 'fx' },
+  denoise:    { label: 'Noise suppression', icon: '🧹', kind: 'fx' },
+  ducker:     { label: 'Ducker',          icon: '🦆', kind: 'fx' },
+  stereo:     { label: 'Stereo tools',    icon: '↔️', kind: 'fx' },
+  delay:      { label: 'Delay / Echo',    icon: '🔁', kind: 'fx' },
   output:     { label: 'Output',          icon: '🎧', kind: 'dst' },
   recorder:   { label: 'Recorder',        icon: '⏺', kind: 'dst' },
 };
@@ -70,6 +156,9 @@ const fmtMs = v => (+v).toFixed(v < 10 ? 1 : 0) + ' ms';
 const fmtHz = v => v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : Math.round(v) + ' Hz';
 const shortHz = v => v >= 1000 ? +(v / 1000).toFixed(1) + 'k' : Math.round(v) + '';
 const fmtRatio = v => (+v).toFixed(1) + ':1';
+const fmtPct = v => Math.round(v * 100) + '%';
+const fmtPan = v => Math.abs(v) < 0.02 ? 'Center' : (v < 0 ? 'L ' : 'R ') + Math.round(Math.abs(v) * 100);
+const STEREO_MODES = { stereo: 'Stereo (normal)', mono: 'Mono (mix both)', left: 'Left only (both sides)', right: 'Right only (both sides)', swap: 'Swap left/right' };
 
 function toast(msg) {
   const t = $('#toast');
@@ -98,6 +187,10 @@ function defaultFx() {
     eq: { enabled: false, bands: defaultBands() },
     compressor: { enabled: false, thresholdDb: -18, ratio: 3, attackMs: 10, releaseMs: 150, makeupDb: 0 },
     limiter: { ceilingDb: -1, releaseMs: 80 },
+    denoise: { amount: 1, reductionDb: -20 },
+    ducker: { thresholdDb: -40, amountDb: -15, attackMs: 40, holdMs: 400, releaseMs: 700 },
+    stereo: { mode: 'stereo', pan: 0, width: 1 },
+    delay: { timeMs: 300, feedback: 0.35, mix: 0.35, delayOnly: false },
   };
 }
 function defaultBands() {
@@ -189,7 +282,8 @@ function nodeEl(n) {
   if (err) body.append(el('div', { class: 'node-err' }, '⚠ ' + err));
 
   div.append(head, body);
-  if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: 'Drop a wire here' }));
+  if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: n.type === 'ducker' ? 'Main input: the sound to turn down (music, game…)' : 'Drop a wire here' }));
+  if (n.type === 'ducker') div.append(el('div', { class: 'port in trig', title: 'Trigger: wire your mic here' }));
   if (hasOut(n.type)) div.append(el('div', { class: `port out ${t.kind === 'fx' ? 'fxport' : ''}`, title: 'Drag to a pedal or destination', onmousedown: e => startWire(e, n) }));
   div.addEventListener('mousedown', () => select('node', n.id));
   return div;
@@ -205,6 +299,25 @@ function pedalControls(n) {
     knob('Ratio', n, f.compressor, 'ratio', 1, 20, 0.5, fmtRatio));
   if (n.type === 'limiter') kids.push(knob('Ceiling', n, f.limiter, 'ceilingDb', -24, 0, 0.5, fmtDb));
   if (n.type === 'eq') kids.push(eqMini(n));
+  if (n.type === 'denoise') kids.push(
+    knob('Amount', n, f.denoise, 'amount', 0, 2, 0.05, fmtPct),
+    knob('Max cut', n, f.denoise, 'reductionDb', -40, -3, 1, fmtDb));
+  if (n.type === 'ducker') kids.push(
+    el('div', { class: 'side-label' }, '◀ Trigger (your mic)'),
+    knob('Lower by', n, f.ducker, 'amountDb', -40, 0, 1, fmtDb),
+    knob('Trigger at', n, f.ducker, 'thresholdDb', -70, -10, 1, fmtDb));
+  if (n.type === 'stereo') kids.push(
+    el('select', { class: 'small', onchange: e => { f.stereo.mode = e.target.value; save(); syncSide(n); } },
+      ...Object.entries(STEREO_MODES).map(([k, v]) => el('option', { value: k, selected: k === f.stereo.mode }, v))),
+    knob('Pan', n, f.stereo, 'pan', -1, 1, 0.02, fmtPan),
+    knob('Width', n, f.stereo, 'width', 0, 2, 0.05, fmtPct));
+  if (n.type === 'delay') kids.push(
+    knob('Time', n, f.delay, 'timeMs', 1, 2000, 1, v => Math.round(v) + ' ms'),
+    knob('Feedback', n, f.delay, 'feedback', 0, 0.95, 0.01, fmtPct),
+    knob('Echo level', n, f.delay, 'mix', 0, 1, 0.01, fmtPct),
+    el('label', { class: 'check small' },
+      el('input', { type: 'checkbox', checked: f.delay.delayOnly, onchange: e => { f.delay.delayOnly = e.target.checked; save(); syncSide(n); } }),
+      'Delay only (to sync with video)'));
 
   const led = el('span', { class: `led ${n.bypass ? '' : 'on'}` });
   const label = el('span', { class: 'label' }, n.bypass ? 'Bypassed' : 'On');
@@ -292,12 +405,11 @@ function toggleBtn(label, cls, on, set) {
 
 function addNode(type) {
   const t = TYPES[type];
-  const c = $('#canvas');
   const same = S.graph.nodes.filter(n => n.type === type).length;
   const n = {
     id: uid(), type, name: t.label + (same ? ` ${same + 1}` : ''), deviceId: null,
-    x: Math.round(c.scrollLeft + ({ src: 60, fx: 340, dst: 620 })[t.kind] + Math.random() * 40),
-    y: Math.round(c.scrollTop + 40 + Math.random() * 260),
+    x: Math.max(0, Math.round((-view.x + ({ src: 60, fx: 340, dst: 620 })[t.kind] * view.z) / view.z + Math.random() * 40)),
+    y: Math.max(0, Math.round((-view.y + 40 * view.z) / view.z + Math.random() * 260)),
     gainDb: 0, muted: false, monitor: false, bypass: false, fx: defaultFx(),
   };
   S.graph.nodes.push(n);
@@ -334,8 +446,8 @@ function startDrag(e, n, div) {
   e.preventDefault();
   const sx = e.clientX, sy = e.clientY, ox = n.x, oy = n.y;
   const move = ev => {
-    n.x = Math.max(0, Math.round(ox + ev.clientX - sx));
-    n.y = Math.max(0, Math.round(oy + ev.clientY - sy));
+    n.x = Math.max(0, Math.round(ox + (ev.clientX - sx) / view.z));
+    n.y = Math.max(0, Math.round(oy + (ev.clientY - sy) / view.z));
     div.style.left = n.x + 'px';
     div.style.top = n.y + 'px';
     drawWires();
@@ -351,7 +463,7 @@ function startDrag(e, n, div) {
 
 // ---------- Wires ----------
 
-const portPos = (n, out) => ({ x: n.x + (out ? NODE_W + 1 : -1), y: n.y + 23 });
+const portPos = (n, out, port) => ({ x: n.x + (out ? NODE_W + 1 : -1), y: n.y + (port === 'side' ? 53 : 23) });
 function pathD(a, b) {
   const dx = Math.max(60, Math.abs(b.x - a.x) / 2);
   return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
@@ -363,8 +475,8 @@ function drawWires() {
   for (const l of S.graph.links) {
     const a = nodeById(l.from), b = nodeById(l.to);
     if (!a || !b) continue;
-    const d = pathD(portPos(a, true), portPos(b, false));
-    const p = svgEl('path', { d, 'data-link': l.id, class: `${l.muted ? 'muted' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}` });
+    const d = pathD(portPos(a, true), portPos(b, false, l.toPort));
+    const p = svgEl('path', { d, 'data-link': l.id, class: `${l.toPort === 'side' ? 'side' : ''} ${l.muted ? 'muted' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}` });
     const hit = svgEl('path', { d, class: 'hit' });
     hit.addEventListener('mousedown', e => { e.stopPropagation(); select('link', l.id); openSide('link', l.id); });
     svg.append(p, hit);
@@ -378,10 +490,7 @@ function startWire(e, n) {
   const temp = svgEl('path', { class: 'temp' });
   svg.append(temp);
   const a = portPos(n, true);
-  const move = ev => {
-    const r = $('#nodes').getBoundingClientRect();
-    temp.setAttribute('d', pathD(a, { x: ev.clientX - r.left, y: ev.clientY - r.top }));
-  };
+  const move = ev => temp.setAttribute('d', pathD(a, toWorld(ev.clientX, ev.clientY)));
   const up = ev => {
     document.removeEventListener('mousemove', move);
     document.removeEventListener('mouseup', up);
@@ -393,8 +502,14 @@ function startWire(e, n) {
     if (!to || to.id === n.id) return;
     if (!hasIn(to.type)) { toast('That one has no input. Wires go into pedals (🚪 🎚 🗜 🧱) or destinations (🎧 ⏺).'); return; }
     if (reaches(to.id, n.id)) { toast('That would make a loop, so it wasn\'t connected.'); return; }
-    if (S.graph.links.some(l => l.from === n.id && l.to === to.id)) return;
-    const link = { id: uid(), from: n.id, to: to.id, gainDb: 0, muted: false };
+    // Ducker: dropping on (or next to) the pink socket wires the trigger.
+    let toPort = null;
+    if (to.type === 'ducker') {
+      const localY = toWorld(ev.clientX, ev.clientY).y - to.y;
+      if (target.closest('.port.trig') || (!target.closest('.port.in') && localY > 38 && localY < 72)) toPort = 'side';
+    }
+    if (S.graph.links.some(l => l.from === n.id && l.to === to.id && (l.toPort || null) === toPort)) return;
+    const link = { id: uid(), from: n.id, to: to.id, gainDb: 0, muted: false, toPort };
     S.graph.links.push(link);
     save();
     drawWires();
@@ -507,6 +622,47 @@ function renderFx(body, n) {
       slider('Attack', c, 'attackMs', 0.1, 100, 0.1, fmtMs),
       slider('Release', c, 'releaseMs', 10, 2000, 10, fmtMs),
       slider('Makeup', c, 'makeupDb', 0, 24, 0.5, fmtDb)));
+  }
+
+  if (n.type === 'denoise') {
+    const d = f.denoise;
+    body.append(section('Noise suppression', null, null,
+      el('div', { class: 'note' }, 'Learns what your steady background noise sounds like (fans, hiss, hum) and turns it down. Give it a second or two of quiet to learn. Put it before a gate or compressor. Adds about 5 ms of delay.'),
+      slider('Amount', d, 'amount', 0, 2, 0.05, fmtPct),
+      slider('Max cut', d, 'reductionDb', -40, -3, 1, fmtDb),
+      el('div', { class: 'note' }, 'If your voice sounds watery or robotic, lower Amount or make Max cut smaller (closer to 0).')));
+  }
+
+  if (n.type === 'ducker') {
+    const d = f.ducker;
+    body.append(section('Ducker', null, null,
+      el('div', { class: 'note' }, 'Turns the main input (music, game) down while the trigger (your mic) is loud. Main input: the orange socket at the top. Trigger: the pink socket below it.'),
+      slider('Lower by', d, 'amountDb', -40, 0, 1, fmtDb),
+      slider('Trigger at', d, 'thresholdDb', -70, -10, 1, fmtDb),
+      slider('Fade down', d, 'attackMs', 1, 500, 1, fmtMs),
+      slider('Hold', d, 'holdMs', 0, 3000, 10, fmtMs),
+      slider('Fade up', d, 'releaseMs', 10, 5000, 10, fmtMs)));
+  }
+
+  if (n.type === 'stereo') {
+    const st = f.stereo;
+    body.append(section('Stereo tools', null, null,
+      el('div', { class: 'note' }, 'Fix a mic that only comes in on one side with "Left only" or "Right only".'),
+      el('div', { class: 'field wide' }, el('label', {}, 'Mode'),
+        el('select', { onchange: e => { st.mode = e.target.value; save(); } },
+          ...Object.entries(STEREO_MODES).map(([k, v]) => el('option', { value: k, selected: k === st.mode }, v)))),
+      slider('Pan', st, 'pan', -1, 1, 0.02, fmtPan),
+      slider('Width', st, 'width', 0, 2, 0.05, fmtPct)));
+  }
+
+  if (n.type === 'delay') {
+    const d = f.delay;
+    body.append(section('Delay / Echo', null, null,
+      el('div', { class: 'note' }, 'Echo: repeats the sound. Delay only: just makes the sound later, to line it up with video in OBS.'),
+      slider('Time', d, 'timeMs', 1, 2000, 1, v => Math.round(v) + ' ms'),
+      slider('Feedback', d, 'feedback', 0, 0.95, 0.01, fmtPct),
+      slider('Echo level', d, 'mix', 0, 1, 0.01, fmtPct),
+      check('Delay only (no echo, for syncing)', d, 'delayOnly')));
   }
 
   if (n.type === 'limiter') {
@@ -755,7 +911,7 @@ async function init() {
   $('#btn-update').onclick = applyUpdate;
   $('#side-close').onclick = closeSide;
   $('#side-body').addEventListener('change', () => { if (side && side.kind === 'fx') refreshNode(side.id); });
-  $('#canvas').addEventListener('mousedown', e => { if (e.target.id === 'canvas' || e.target.id === 'nodes' || e.target.id === 'wires') select(null); });
+  setupCanvas();
 
   document.addEventListener('keydown', async e => {
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);

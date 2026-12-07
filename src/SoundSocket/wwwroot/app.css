@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark; /* dark form controls and dropdowns */
   --bg: #11151c;
   --panel: #181e28;
   --panel-2: #1f2633;
@@ -59,19 +60,34 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .port-demo.out { background: var(--src); }
 .port-demo.in { background: var(--dst); }
 
-/* Canvas */
-.canvas { position: relative; flex: 1; overflow: auto;
+/* Canvas: drag the background to pan, scroll to zoom */
+.canvas { position: relative; flex: 1; overflow: hidden; cursor: grab;
   background-color: var(--bg);
   background-image: radial-gradient(circle, #222a37 1px, transparent 1px);
   background-size: 22px 22px; }
-#nodes { position: relative; width: 3000px; height: 2000px; pointer-events: none; }
-#nodes .node { pointer-events: auto; }
-.wires { position: absolute; left: 0; top: 0; width: 3000px; height: 2000px; overflow: visible; }
+.canvas.panning { cursor: grabbing; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#nodes { position: relative; width: 8000px; height: 6000px; pointer-events: none; }
+#nodes .node { pointer-events: auto; cursor: default; }
+.wires { position: absolute; left: 0; top: 0; width: 8000px; height: 6000px; overflow: visible; }
 .wires path { fill: none; stroke: #6b7a90; stroke-width: 3; cursor: pointer; }
 .wires path.hit { stroke: transparent; stroke-width: 14; }
+.wires path.side { stroke: #d5739f; }
 .wires path.muted { stroke-dasharray: 6 6; opacity: .5; }
 .wires path.selected { stroke: var(--accent); stroke-width: 4; }
 .wires path.temp { stroke: var(--accent); stroke-dasharray: 4 4; pointer-events: none; }
+.zoom-ctl { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 4px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 4px; z-index: 5; cursor: default; }
+.zoom-ctl button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; min-width: 32px; height: 28px; cursor: pointer; }
+.zoom-ctl button:hover { border-color: var(--accent); }
+#z-reset { min-width: 56px; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* Dark scroll bars */
+* { scrollbar-width: thin; scrollbar-color: #3a4558 transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: #3a4558; border-radius: 6px; border: 2px solid var(--panel); }
+::-webkit-scrollbar-thumb:hover { background: #4a5870; }
 
 /* Nodes */
 .node { position: absolute; width: 250px; background: var(--panel); border: 1px solid var(--line);
@@ -153,3 +169,9 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .node .eq-mini input[type=range] { writing-mode: vertical-lr; direction: rtl; width: 18px; height: 70px; margin: 0; }
 .eq-mini .b.off { opacity: .4; }
 .eq-mini .cut { height: 70px; display: flex; align-items: center; }
+
+/* Ducker trigger socket */
+.port.in.trig { top: 45px; background: #d5739f; }
+.side-label { font-size: 11px; color: #e8a5c4; margin-top: -2px; }
+.node select.small { padding: 2px 4px; font-size: 12px; }
+.check.small { font-size: 12px; margin: 0; }
