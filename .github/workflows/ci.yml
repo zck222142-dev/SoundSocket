@@ -21,3 +21,29 @@ jobs:
         run: dotnet build SoundSocket.sln -c Release
       - name: Test
         run: dotnet test SoundSocket.sln -c Release --no-build --logger "console;verbosity=normal"
+
+      # Trial run of the release packaging, so installer problems show up before a release.
+      - name: Package trial (Windows installer)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          dotnet publish src/SoundSocket/SoundSocket.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/win-x64
+          Compress-Archive -Path out/win-x64/* -DestinationPath SoundSocket-win-x64.zip
+          dotnet publish src/SoundSocket.Setup/SoundSocket.Setup.csproj -c Release -r win-x64 `
+            --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true "-p:PayloadZip=$env:GITHUB_WORKSPACE\SoundSocket-win-x64.zip" -o out/setup
+          Get-Item out/setup/SoundSocket-Setup.exe | Select-Object Name, Length
+      - name: Package trial (Linux .deb)
+        if: runner.os == 'Linux'
+        run: |
+          dotnet publish src/SoundSocket/SoundSocket.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/linux-x64
+          bash packaging/linux/build-deb.sh 0.0.0 out/linux-x64 SoundSocket-linux-x64.deb
+          dpkg-deb -I SoundSocket-linux-x64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-${{ runner.os }}
+          path: |
+            out/setup/SoundSocket-Setup.exe
+            SoundSocket-linux-x64.deb
+          if-no-files-found: ignore
+          retention-days: 3
