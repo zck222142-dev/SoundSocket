@@ -148,7 +148,9 @@ function nodeEl(n) {
     if (v !== null) { n.name = v.trim(); save(); renderNodes(); }
   });
   const head = el('div', { class: 'node-head' },
-    el('span', {}, t.icon), title, el('span', { class: 'node-type' }, t.label),
+    el('span', {}, t.icon), title,
+    // Only show the type when the node has its own name (e.g. "Mic gate"), so it isn't said twice.
+    n.name && n.name.trim().toLowerCase() !== t.label.toLowerCase() ? el('span', { class: 'node-type' }, t.label) : null,
     el('button', { class: 'icon-btn', title: 'Remove', onclick: e => { e.stopPropagation(); removeNode(n.id); } }, '✕'));
   head.addEventListener('mousedown', e => startDrag(e, n, div));
 
