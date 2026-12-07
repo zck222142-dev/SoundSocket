@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SoundSocket</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="icon.svg" alt=""> SoundSocket <span id="version" class="muted"></span></div>
+    <div id="engine-pill" class="pill">Starting…</div>
+    <div class="spacer"></div>
+    <button id="btn-update" class="btn accent hidden" title="Install the new version">Update</button>
+    <button id="btn-record" class="btn" title="Start/stop all Recorder nodes"><span class="dot"></span> Record</button>
+    <button id="btn-restart" class="btn" title="Restart the audio engine">⟳ Restart engine</button>
+    <button id="btn-settings" class="btn" title="Settings">⚙ Settings</button>
+  </header>
+
+  <main class="layout">
+    <aside class="palette">
+      <h3>Add</h3>
+      <div class="group-label">Sources</div>
+      <button class="add" data-type="input"><b>🎤 Mic / Input</b><small>Any microphone or line-in</small></button>
+      <button class="add" data-type="loopback"><b>🔊 Speaker capture</b><small>Everything playing on an output</small></button>
+      <button class="add" data-type="app" id="add-app"><b>🪟 App audio</b><small>One app only (Windows 11)</small></button>
+      <div class="group-label">Destinations</div>
+      <button class="add" data-type="output"><b>🎧 Output</b><small>Speakers, headphones, any output</small></button>
+      <button class="add" data-type="recorder"><b>⏺ Recorder</b><small>Saves a .wav file</small></button>
+      <div class="help">
+        Drag from a <span class="port-demo out"></span> dot to a <span class="port-demo in"></span> dot to connect.<br>
+        Click a wire to change its volume. <kbd>Delete</kbd> removes what's selected.
+      </div>
+    </aside>
+
+    <section id="canvas" class="canvas">
+      <svg id="wires" class="wires"></svg>
+      <div id="nodes"></div>
+    </section>
+
+    <aside id="side" class="side hidden">
+      <div class="side-head"><h3 id="side-title"></h3><button id="side-close" class="icon-btn" title="Close">✕</button></div>
+      <div id="side-body"></div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

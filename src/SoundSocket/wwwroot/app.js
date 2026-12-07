@@ -1,0 +1,662 @@
+'use strict';
+// SoundSocket window. Plain JavaScript, no outside libraries.
+
+const $ = s => document.querySelector(s);
+const SVG = 'http://www.w3.org/2000/svg';
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'value') e.value = v;
+    else if (k === 'checked' || k === 'selected' || k === 'disabled') e[k] = !!v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+}
+function svgEl(tag, attrs = {}) {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+}
+
+async function api(path, method = 'GET', body) {
+  const r = await fetch('/api' + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-SoundSocket': '1' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error((await r.text()) || r.statusText);
+  return r.json();
+}
+
+let S = null;   // settings (includes the graph)
+let D = null;   // devices
+let ST = null;  // engine state
+let P = null;   // file paths
+let sel = null; // { kind: 'node' | 'link', id }
+let side = null; // { kind: 'fx' | 'link' | 'settings', id }
+
+const NODE_W = 250;
+const TYPES = {
+  input:    { label: 'Mic / Input',     icon: '🎤', src: true },
+  loopback: { label: 'Speaker capture', icon: '🔊', src: true },
+  app:      { label: 'App audio',       icon: '🪟', src: true },
+  output:   { label: 'Output',          icon: '🎧', src: false },
+  recorder: { label: 'Recorder',        icon: '⏺', src: false },
+};
+const ACTIONS = {
+  record:  'Start/stop recording',
+  restart: 'Restart audio engine',
+  mute:    'Mute/unmute a node',
+  monitor: 'Monitor on/off for a node',
+  link:    'Mute/unmute a wire',
+};
+const BAND_TYPES = { highpass: 'Low cut', lowshelf: 'Low shelf', peak: 'Peak', highshelf: 'High shelf', lowpass: 'High cut' };
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+const fmtDb = v => (v > 0 ? '+' : '') + (+v).toFixed(1) + ' dB';
+const fmtMs = v => (+v).toFixed(v < 10 ? 1 : 0) + ' ms';
+const fmtHz = v => v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : Math.round(v) + ' Hz';
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.add('hidden'), 3500);
+}
+
+let saveTimer;
+let savePending = false;
+let knownRevision = -1;
+function save() {
+  clearTimeout(saveTimer);
+  savePending = true;
+  saveTimer = setTimeout(async () => {
+    try { knownRevision = (await api('/settings', 'PUT', S)).revision; }
+    catch (e) { toast('Couldn\'t save: ' + e.message); }
+    finally { savePending = false; }
+  }, 200);
+}
+
+function defaultFx() {
+  return {
+    gate: { enabled: false, thresholdDb: -45, attackMs: 2, holdMs: 120, releaseMs: 150, rangeDb: -80 },
+    eq: { enabled: false, bands: defaultBands() },
+    compressor: { enabled: false, thresholdDb: -18, ratio: 3, attackMs: 10, releaseMs: 150, makeupDb: 0 },
+  };
+}
+function defaultBands() {
+  return [
+    { type: 'highpass', freq: 80, gainDb: 0, q: 0.707, enabled: false },
+    { type: 'lowshelf', freq: 120, gainDb: 0, q: 0.707, enabled: true },
+    { type: 'peak', freq: 400, gainDb: 0, q: 1, enabled: true },
+    { type: 'peak', freq: 1500, gainDb: 0, q: 1, enabled: true },
+    { type: 'peak', freq: 4000, gainDb: 0, q: 1, enabled: true },
+    { type: 'highshelf', freq: 9000, gainDb: 0, q: 0.707, enabled: true },
+  ];
+}
+
+function deviceList(type) {
+  switch (type) {
+    case 'input': return D.inputs;
+    case 'loopback': return D.loopbacks;
+    case 'output': return D.outputs;
+    case 'app': return D.apps;
+    default: return null;
+  }
+}
+const nodeById = id => S.graph.nodes.find(n => n.id === id);
+const linkById = id => S.graph.links.find(l => l.id === id);
+
+// ---------- Nodes ----------
+
+function renderNodes() {
+  const box = $('#nodes');
+  box.innerHTML = '';
+  for (const n of S.graph.nodes) box.append(nodeEl(n));
+  drawWires();
+}
+
+function nodeEl(n) {
+  const t = TYPES[n.type] || TYPES.input;
+  const err = ST && ST.engine.errors[n.id];
+  const div = el('div', {
+    class: `node ${t.src ? 'src' : 'dst'} ${sel && sel.kind === 'node' && sel.id === n.id ? 'selected' : ''} ${err ? 'error' : ''}`,
+    'data-id': n.id,
+  });
+  div.style.left = n.x + 'px';
+  div.style.top = n.y + 'px';
+
+  const title = el('span', { class: 'node-title', title: 'Double-click to rename' }, n.name || t.label);
+  title.addEventListener('dblclick', () => {
+    const v = prompt('Name this node', n.name);
+    if (v !== null) { n.name = v.trim(); save(); renderNodes(); }
+  });
+  const head = el('div', { class: 'node-head' },
+    el('span', {}, t.icon), title, el('span', { class: 'node-type' }, t.label),
+    el('button', { class: 'icon-btn', title: 'Remove', onclick: e => { e.stopPropagation(); removeNode(n.id); } }, '✕'));
+  head.addEventListener('mousedown', e => startDrag(e, n, div));
+
+  const body = el('div', { class: 'node-body' });
+  const list = deviceList(n.type);
+  if (list) {
+    const s = el('select', { onchange: e => { n.deviceId = e.target.value || null; save(); } });
+    s.append(el('option', { value: '' }, n.type === 'app' ? '— pick an app —' : 'System default'));
+    let found = !n.deviceId;
+    for (const d of list) {
+      s.append(el('option', { value: d.id, selected: d.id === n.deviceId }, d.name + (d.isDefault ? ' (default)' : '')));
+      if (d.id === n.deviceId) found = true;
+    }
+    if (!found) s.append(el('option', { value: n.deviceId, selected: true }, n.deviceId + ' (not found)'));
+    body.append(s);
+  }
+  if (n.type === 'recorder') body.append(el('div', { class: 'note' }, 'Press Record to save what\'s wired in here.'));
+
+  const val = el('span', { class: 'val' }, fmtDb(n.gainDb));
+  const gain = el('input', {
+    type: 'range', min: -60, max: 12, step: 0.5, value: n.gainDb, title: 'Volume (double-click for 0 dB)',
+    oninput: e => { n.gainDb = +e.target.value; val.textContent = fmtDb(n.gainDb); save(); },
+    ondblclick: e => { n.gainDb = 0; e.target.value = 0; val.textContent = fmtDb(0); save(); },
+  });
+  body.append(el('div', { class: 'node-row' }, gain, val));
+
+  const row = el('div', { class: 'node-row' });
+  row.append(toggleBtn('Mute', 'mute', n.muted, v => n.muted = v));
+  if (t.src && S.monitorEnabled) row.append(toggleBtn('Monitor', '', n.monitor, v => n.monitor = v));
+  const fxOn = n.fx.gate.enabled || n.fx.eq.enabled || n.fx.compressor.enabled;
+  row.append(el('button', { class: `toggle fx ${fxOn ? 'on' : ''}`, onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Effects'));
+  body.append(row);
+  body.append(el('div', { class: 'meter' }, el('i', { 'data-meter': n.id })));
+  if (err) body.append(el('div', { class: 'node-err' }, '⚠ ' + err));
+
+  div.append(head, body);
+  if (t.src) div.append(el('div', { class: 'port out', title: 'Drag to a destination', onmousedown: e => startWire(e, n) }));
+  else div.append(el('div', { class: 'port in', title: 'Drop a wire here' }));
+  div.addEventListener('mousedown', () => select('node', n.id));
+  return div;
+}
+
+function toggleBtn(label, cls, on, set) {
+  const b = el('button', { class: `toggle ${cls} ${on ? 'on' : ''}` }, label);
+  b.onclick = e => { e.stopPropagation(); on = !on; b.classList.toggle('on', on); set(on); save(); };
+  return b;
+}
+
+function addNode(type) {
+  const t = TYPES[type];
+  const c = $('#canvas');
+  const same = S.graph.nodes.filter(n => n.type === type).length;
+  const n = {
+    id: uid(), type, name: t.label + (same ? ` ${same + 1}` : ''), deviceId: null,
+    x: Math.round(c.scrollLeft + (t.src ? 60 : 520) + Math.random() * 40),
+    y: Math.round(c.scrollTop + 40 + Math.random() * 260),
+    gainDb: 0, muted: false, monitor: false, fx: defaultFx(),
+  };
+  S.graph.nodes.push(n);
+  save();
+  renderNodes();
+  select('node', n.id);
+}
+
+function removeNode(id) {
+  S.graph.nodes = S.graph.nodes.filter(n => n.id !== id);
+  S.graph.links = S.graph.links.filter(l => l.from !== id && l.to !== id);
+  if (side && side.id === id) closeSide();
+  sel = null;
+  save();
+  renderNodes();
+}
+
+function removeLink(id) {
+  S.graph.links = S.graph.links.filter(l => l.id !== id);
+  if (side && side.id === id) closeSide();
+  sel = null;
+  save();
+  drawWires();
+}
+
+function select(kind, id) {
+  sel = kind ? { kind, id } : null;
+  document.querySelectorAll('.node').forEach(d => d.classList.toggle('selected', kind === 'node' && d.dataset.id === id));
+  document.querySelectorAll('#wires path[data-link]').forEach(p => p.classList.toggle('selected', kind === 'link' && p.dataset.link === id));
+}
+
+function startDrag(e, n, div) {
+  if (e.button !== 0 || e.target.closest('button')) return;
+  e.preventDefault();
+  const sx = e.clientX, sy = e.clientY, ox = n.x, oy = n.y;
+  const move = ev => {
+    n.x = Math.max(0, Math.round(ox + ev.clientX - sx));
+    n.y = Math.max(0, Math.round(oy + ev.clientY - sy));
+    div.style.left = n.x + 'px';
+    div.style.top = n.y + 'px';
+    drawWires();
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', move);
+    document.removeEventListener('mouseup', up);
+    if (n.x !== ox || n.y !== oy) save();
+  };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+}
+
+// ---------- Wires ----------
+
+const portPos = (n, out) => ({ x: n.x + (out ? NODE_W + 1 : -1), y: n.y + 23 });
+function pathD(a, b) {
+  const dx = Math.max(60, Math.abs(b.x - a.x) / 2);
+  return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
+}
+
+function drawWires() {
+  const svg = $('#wires');
+  svg.innerHTML = '';
+  for (const l of S.graph.links) {
+    const a = nodeById(l.from), b = nodeById(l.to);
+    if (!a || !b) continue;
+    const d = pathD(portPos(a, true), portPos(b, false));
+    const p = svgEl('path', { d, 'data-link': l.id, class: `${l.muted ? 'muted' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}` });
+    const hit = svgEl('path', { d, class: 'hit' });
+    hit.addEventListener('mousedown', e => { e.stopPropagation(); select('link', l.id); openSide('link', l.id); });
+    svg.append(p, hit);
+  }
+}
+
+function startWire(e, n) {
+  e.stopPropagation();
+  e.preventDefault();
+  const svg = $('#wires');
+  const temp = svgEl('path', { class: 'temp' });
+  svg.append(temp);
+  const a = portPos(n, true);
+  const move = ev => {
+    const r = $('#nodes').getBoundingClientRect();
+    temp.setAttribute('d', pathD(a, { x: ev.clientX - r.left, y: ev.clientY - r.top }));
+  };
+  const up = ev => {
+    document.removeEventListener('mousemove', move);
+    document.removeEventListener('mouseup', up);
+    temp.remove();
+    const target = document.elementFromPoint(ev.clientX, ev.clientY);
+    const nodeDiv = target && target.closest('.node');
+    if (!nodeDiv) return;
+    const to = nodeById(nodeDiv.dataset.id);
+    if (!to || to.id === n.id) return;
+    if (TYPES[to.type].src) { toast('Wires go from a source (🎤 🔊 🪟) to a destination (🎧 ⏺).'); return; }
+    if (S.graph.links.some(l => l.from === n.id && l.to === to.id)) return;
+    const link = { id: uid(), from: n.id, to: to.id, gainDb: 0, muted: false };
+    S.graph.links.push(link);
+    save();
+    drawWires();
+  };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+  move(e);
+}
+
+// ---------- Side panel ----------
+
+function openSide(kind, id) { side = { kind, id }; renderSide(); }
+function closeSide() { side = null; $('#side').classList.add('hidden'); }
+
+function renderSide() {
+  if (!side) return closeSide();
+  const body = $('#side-body');
+  body.innerHTML = '';
+  $('#side').classList.remove('hidden');
+  if (side.kind === 'fx') {
+    const n = nodeById(side.id);
+    if (!n) return closeSide();
+    $('#side-title').textContent = `${n.name} · Effects`;
+    renderFx(body, n);
+  } else if (side.kind === 'link') {
+    const l = linkById(side.id);
+    if (!l) return closeSide();
+    $('#side-title').textContent = 'Wire';
+    renderLink(body, l);
+  } else {
+    $('#side-title').textContent = 'Settings';
+    renderSettings(body);
+  }
+}
+
+function slider(label, obj, key, min, max, step, fmt = v => v, onchange) {
+  const val = el('span', { class: 'val' }, fmt(obj[key]));
+  const inp = el('input', {
+    type: 'range', min, max, step, value: obj[key],
+    oninput: e => { obj[key] = +e.target.value; val.textContent = fmt(obj[key]); save(); onchange && onchange(); },
+  });
+  return el('div', { class: 'field' }, el('label', {}, label), inp, val);
+}
+function check(label, obj, key, onchange) {
+  return el('label', { class: 'check' },
+    el('input', { type: 'checkbox', checked: !!obj[key], onchange: e => { obj[key] = e.target.checked; save(); onchange && onchange(); } }),
+    label);
+}
+function section(title, obj, key, ...kids) {
+  const h = el('h4', {});
+  if (obj) h.append(el('input', { type: 'checkbox', checked: !!obj[key], title: 'On/off', onchange: e => { obj[key] = e.target.checked; save(); renderNodes(); } }));
+  h.append(el('span', { class: 'grow' }, title));
+  return el('div', { class: 'section' }, h, ...kids);
+}
+
+function renderFx(body, n) {
+  const g = n.fx.gate, eq = n.fx.eq, c = n.fx.compressor;
+  body.append(section('Noise gate', g, 'enabled',
+    el('div', { class: 'note' }, 'Silences quiet background noise (fans, keyboard) between words.'),
+    slider('Threshold', g, 'thresholdDb', -80, 0, 1, fmtDb),
+    slider('Attack', g, 'attackMs', 0.1, 50, 0.1, fmtMs),
+    slider('Hold', g, 'holdMs', 0, 1000, 10, fmtMs),
+    slider('Release', g, 'releaseMs', 5, 2000, 5, fmtMs),
+    slider('Closed level', g, 'rangeDb', -80, 0, 1, v => v <= -80 ? 'silent' : fmtDb(v))));
+
+  const bands = el('div', {});
+  eq.bands.forEach((b, i) => {
+    const isPass = b.type === 'highpass' || b.type === 'lowpass';
+    const gv = el('span', { class: 'val' }, isPass ? '' : fmtDb(b.gainDb));
+    bands.append(el('div', { class: 'band' },
+      el('label', { class: 'check', style: 'margin:0' },
+        el('input', { type: 'checkbox', checked: b.enabled, onchange: e => { b.enabled = e.target.checked; save(); } }),
+        BAND_TYPES[b.type] || b.type),
+      isPass
+        ? el('span', { class: 'note', style: 'margin:0' }, b.type === 'highpass' ? 'Removes rumble below' : 'Removes hiss above')
+        : el('input', { type: 'range', min: -15, max: 15, step: 0.5, value: b.gainDb, title: 'Double-click for 0 dB',
+            oninput: e => { b.gainDb = +e.target.value; gv.textContent = fmtDb(b.gainDb); save(); },
+            ondblclick: e => { b.gainDb = 0; e.target.value = 0; gv.textContent = fmtDb(0); save(); } }),
+      gv,
+      el('span', { class: 'note', style: 'margin:0' }, 'Freq / Q'),
+      el('span', {},
+        el('input', { type: 'number', min: 10, max: 20000, step: 1, value: Math.round(b.freq), title: 'Frequency (Hz)',
+          onchange: e => { b.freq = Math.min(20000, Math.max(10, +e.target.value || 1000)); save(); } }),
+        ' ',
+        el('input', { type: 'number', min: 0.1, max: 20, step: 0.1, value: b.q, title: 'Width (Q)',
+          onchange: e => { b.q = Math.min(20, Math.max(0.1, +e.target.value || 1)); save(); } })),
+      el('span', { class: 'val' }, fmtHz(b.freq))));
+  });
+  body.append(section('Equalizer', eq, 'enabled',
+    el('div', { class: 'note' }, 'Shape the tone. Low cut at 80 Hz is great for mics.'),
+    bands,
+    el('button', { class: 'btn small', onclick: () => { eq.bands = defaultBands(); save(); renderSide(); } }, 'Reset EQ')));
+
+  body.append(section('Compressor', c, 'enabled',
+    el('div', { class: 'note' }, 'Evens out volume: loud parts get turned down.'),
+    slider('Threshold', c, 'thresholdDb', -60, 0, 1, fmtDb),
+    slider('Ratio', c, 'ratio', 1, 20, 0.5, v => (+v).toFixed(1) + ':1'),
+    slider('Attack', c, 'attackMs', 0.1, 100, 0.1, fmtMs),
+    slider('Release', c, 'releaseMs', 10, 2000, 10, fmtMs),
+    slider('Makeup', c, 'makeupDb', 0, 24, 0.5, fmtDb)));
+}
+
+function renderLink(body, l) {
+  const a = nodeById(l.from), b = nodeById(l.to);
+  body.append(el('p', {}, `${a ? a.name : '?'} → ${b ? b.name : '?'}`));
+  body.append(slider('Volume', l, 'gainDb', -60, 12, 0.5, fmtDb));
+  body.append(check('Muted', l, 'muted', drawWires));
+  body.append(el('div', { class: 'note' }, 'Tip: in Settings → Hotkeys you can add a key that mutes/unmutes this wire.'));
+  body.append(el('button', { class: 'btn danger', onclick: () => removeLink(l.id) }, 'Delete wire'));
+}
+
+// ---------- Settings ----------
+
+const KEY_NAMES = {
+  Space: 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+  PageUp: 'PageUp', PageDown: 'PageDown', Home: 'Home', End: 'End', Insert: 'Insert', Delete: 'Delete',
+  Minus: 'Minus', Equal: 'Equal', Comma: 'Comma', Period: 'Period', Slash: 'Slash', Semicolon: 'Semicolon',
+  Quote: 'Quote', BracketLeft: 'BracketLeft', BracketRight: 'BracketRight', Backslash: 'Backslash', Backquote: 'Backquote',
+  Pause: 'Pause', ScrollLock: 'ScrollLock', AudioVolumeMute: 'VolumeMute', AudioVolumeDown: 'VolumeDown', AudioVolumeUp: 'VolumeUp',
+  MediaTrackNext: 'MediaNext', MediaTrackPrevious: 'MediaPrev', MediaStop: 'MediaStop', MediaPlayPause: 'MediaPlayPause',
+};
+function comboFromEvent(e) {
+  let key = null;
+  if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
+  else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(e.code)) key = e.code;
+  else if (/^Numpad[0-9]$/.test(e.code)) key = 'Num' + e.code.slice(6);
+  else if (KEY_NAMES[e.code]) key = KEY_NAMES[e.code];
+  if (!key) return null;
+  const parts = [];
+  if (e.ctrlKey) parts.push('Ctrl');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  if (e.metaKey) parts.push('Win');
+  parts.push(key);
+  return parts.join('+');
+}
+function normCombo(s) {
+  const p = (s || '').split('+').map(x => x.trim().toLowerCase()).filter(Boolean);
+  const order = ['ctrl', 'alt', 'shift', 'win'];
+  const mods = order.filter(m => p.includes(m) || (m === 'ctrl' && p.includes('control')) || (m === 'win' && (p.includes('meta') || p.includes('super'))));
+  const keys = p.filter(x => !['ctrl', 'control', 'alt', 'shift', 'win', 'meta', 'super'].includes(x));
+  return [...mods, ...keys].join('+');
+}
+
+function renderSettings(body) {
+  body.append(section('General', null, null,
+    check('Start SoundSocket when I log in', S, 'autoStart'),
+    check('…and keep the window closed (runs in the background)', S, 'startInBackground'),
+    check('Check for updates when SoundSocket starts', S, 'checkUpdatesOnStart')));
+
+  const monSel = el('select', { onchange: e => { S.monitorDeviceId = e.target.value || null; save(); } },
+    el('option', { value: '' }, 'System default'),
+    ...D.outputs.map(d => el('option', { value: d.id, selected: d.id === S.monitorDeviceId }, d.name)));
+  body.append(section('Audio monitoring', S, 'monitorEnabled',
+    el('div', { class: 'note' }, 'Lets you listen to any source (e.g. your own mic) in your headphones. Turn on "Monitor" on a node.'),
+    el('div', { class: 'field wide' }, el('label', {}, 'Listen on'), monSel)));
+
+  body.append(section('Recording', null, null,
+    el('div', { class: 'field wide' }, el('label', {}, 'Save to'),
+      el('input', { type: 'text', value: S.recordingsFolder || '', placeholder: P ? P.recordings : '',
+        onchange: e => { S.recordingsFolder = e.target.value.trim() || null; save(); } })),
+    el('button', { class: 'btn small', onclick: () => api('/recordings/open', 'POST') }, 'Open recordings folder')));
+
+  // Hotkeys
+  const hk = el('div', {});
+  const targets = action => action === 'link'
+    ? S.graph.links.map(l => ({ id: l.id, name: `${(nodeById(l.from) || {}).name} → ${(nodeById(l.to) || {}).name}` }))
+    : S.graph.nodes.filter(n => action !== 'monitor' || TYPES[n.type].src).map(n => ({ id: n.id, name: n.name }));
+  S.hotkeys.forEach((b, i) => {
+    const keys = el('input', { type: 'text', value: b.keys, readonly: true, title: 'Click, then press the keys', placeholder: 'Click, then press keys' });
+    keys.addEventListener('keydown', e => {
+      e.preventDefault();
+      if (e.key === 'Escape') { keys.blur(); return; }
+      const c = comboFromEvent(e);
+      if (c) { b.keys = c; keys.value = c; save(); }
+    });
+    const act = el('select', { onchange: e => { b.action = e.target.value; b.target = null; save(); renderSide(); } },
+      ...Object.entries(ACTIONS).map(([k, v]) => el('option', { value: k, selected: k === b.action }, v)));
+    const row = el('div', { class: 'hk' }, keys, act,
+      el('button', { class: 'icon-btn', title: 'Remove', onclick: () => { S.hotkeys.splice(i, 1); save(); renderSide(); } }, '✕'));
+    if (['mute', 'monitor', 'link'].includes(b.action)) {
+      row.append(el('select', { class: 'target', onchange: e => { b.target = e.target.value || null; save(); } },
+        el('option', { value: '' }, '— pick one —'),
+        ...targets(b.action).map(t => el('option', { value: t.id, selected: t.id === b.target }, t.name))));
+    }
+    hk.append(row);
+  });
+  body.append(section('Hotkeys', null, null,
+    el('div', { class: 'note' }, ST && ST.hotkeysGlobal
+      ? 'These work everywhere, even in games.'
+      : 'These work while this window is focused. For system-wide keys, add a shortcut in your desktop\'s keyboard settings that runs: SoundSocket --action record   (or restart, mute <id>, …)'),
+    hk,
+    ...(ST ? ST.hotkeyProblems.map(p => el('div', { class: 'problem' }, p)) : []),
+    el('button', { class: 'btn small', onclick: () => { S.hotkeys.push({ keys: '', action: 'record', target: null }); save(); renderSide(); } }, '+ Add hotkey')));
+
+  // Virtual devices
+  if (D.supportsVirtualDevices) {
+    const name = el('input', { type: 'text', placeholder: 'e.g. Game, Music, Chat' });
+    body.append(section('Virtual devices', null, null,
+      el('div', { class: 'note' }, 'Each one adds a "SoundSocket <name>" output (apps can play into it) and a "SoundSocket <name> Mic" input (Discord, OBS etc. can listen to it). Wire anything into the output to feed the mic.'),
+      ...S.virtualDevices.map((v, i) => el('div', { class: 'list-row' }, el('span', {}, v),
+        el('button', { class: 'icon-btn', title: 'Remove', onclick: () => { S.virtualDevices.splice(i, 1); saveAndReloadDevices(); } }, '✕'))),
+      ...(ST ? ST.virtualDeviceProblems.map(p => el('div', { class: 'problem' }, p)) : []),
+      el('div', { class: 'list-row' }, name, el('button', { class: 'btn small', onclick: () => {
+        const v = name.value.trim();
+        if (v && !S.virtualDevices.includes(v)) { S.virtualDevices.push(v); saveAndReloadDevices(); }
+      } }, 'Add'))));
+  } else {
+    body.append(section('Virtual devices', null, null,
+      el('div', { class: 'note' }, 'Not on Windows yet: making new devices that other apps can pick needs a signed audio driver. For now, SoundSocket can capture any mic, app or speaker and send it to any real output.')));
+  }
+
+  // Updates
+  const u = ST ? ST.update : {};
+  body.append(section('Updates', null, null,
+    el('div', {}, `This version: ${u.current || '?'}`),
+    el('div', {}, `Newest: ${u.latest || '—'}`),
+    u.error ? el('div', { class: 'problem' }, u.error) : null,
+    u.available && u.notes ? el('div', { class: 'notes' }, u.notes) : null,
+    el('div', { class: 'list-row' },
+      el('button', { class: 'btn small', onclick: async () => { toast('Checking…'); await api('/update/check'); await pollState(); renderSide(); } }, 'Check now'),
+      u.available ? el('button', { class: 'btn small accent', onclick: applyUpdate }, `Update to ${u.latest}`) : null)));
+
+  body.append(section('About', null, null,
+    el('div', { class: 'note' }, ST ? `Audio system: ${ST.platform}` : ''),
+    P ? el('div', { class: 'note' }, `Settings: ${P.settings}`) : null,
+    P ? el('div', { class: 'note' }, `Log: ${P.log}`) : null,
+    el('button', { class: 'btn small danger', onclick: async () => {
+      if (!confirm('Quit SoundSocket? All audio routing stops.')) return;
+      await api('/quit', 'POST');
+      document.body.innerHTML = '<p style="padding:40px">SoundSocket has closed. You can close this window.</p>';
+    } }, 'Quit SoundSocket')));
+}
+
+async function saveAndReloadDevices() {
+  clearTimeout(saveTimer);
+  knownRevision = (await api('/settings', 'PUT', S)).revision;
+  await Promise.all([loadDevices(), pollState()]);
+  renderNodes();
+  renderSide();
+}
+
+// ---------- Updates ----------
+
+async function applyUpdate() {
+  if (!confirm(`Update SoundSocket to ${ST.update.latest}? Audio stops for a few seconds while it restarts.`)) return;
+  toast('Downloading update…');
+  const r = await api('/update/apply', 'POST').catch(e => ({ ok: false, error: e.message }));
+  if (!r.ok) { toast(r.error || 'Update failed.'); return; }
+  toast('Installing… SoundSocket will be back in a few seconds.');
+  const old = ST.version;
+  const started = Date.now();
+  const tick = async () => {
+    try {
+      const p = await api('/ping');
+      if (p.version !== old) { location.reload(); return; }
+    } catch { /* restarting */ }
+    if (Date.now() - started > 90000) { toast('SoundSocket didn\'t come back. Start it again from its folder.'); return; }
+    setTimeout(tick, 1000);
+  };
+  setTimeout(tick, 2000);
+}
+
+// ---------- Polling ----------
+
+let lastErrors = '';
+async function pollState() {
+  try {
+    ST = await api('/state');
+  } catch {
+    $('#engine-pill').textContent = 'Not connected';
+    $('#engine-pill').className = 'pill bad';
+    return;
+  }
+  $('#version').textContent = 'v' + ST.version;
+  const errs = Object.keys(ST.engine.errors).length;
+  const pill = $('#engine-pill');
+  if (!ST.engine.running) { pill.textContent = 'Engine stopped'; pill.className = 'pill bad'; }
+  else if (errs) { pill.textContent = `Running · ${errs} problem${errs > 1 ? 's' : ''}`; pill.className = 'pill warn'; }
+  else { pill.textContent = 'Engine running'; pill.className = 'pill ok'; }
+
+  $('#btn-record').classList.toggle('on', ST.engine.recording);
+  const ub = $('#btn-update');
+  ub.classList.toggle('hidden', !ST.update.available);
+  ub.textContent = `Update to v${ST.update.latest}`;
+
+  // Settings changed somewhere else (e.g. a hotkey muted something): reload them.
+  if (knownRevision < 0) knownRevision = ST.revision;
+  else if (ST.revision > knownRevision && !savePending) {
+    knownRevision = ST.revision;
+    S = await api('/settings');
+    renderNodes();
+    if (side) renderSide();
+  }
+
+  const e = JSON.stringify(ST.engine.errors);
+  if (e !== lastErrors) { lastErrors = e; renderNodes(); }
+}
+
+async function pollMeters() {
+  try {
+    const m = await api('/meters');
+    for (const [id, v] of Object.entries(m)) {
+      const bar = document.querySelector(`[data-meter="${id}"]`);
+      if (!bar) continue;
+      const db = v > 0 ? 20 * Math.log10(v) : -100;
+      bar.style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
+    }
+  } catch { /* ignore */ }
+  setTimeout(pollMeters, 100);
+}
+
+let lastDevices = '';
+async function loadDevices() {
+  D = await api('/devices');
+  $('#add-app').disabled = !D.supportsAppCapture;
+  const sig = JSON.stringify(D);
+  const changed = sig !== lastDevices;
+  lastDevices = sig;
+  return changed;
+}
+
+// ---------- Start ----------
+
+async function init() {
+  [S, P] = await Promise.all([api('/settings'), api('/paths')]);
+  await loadDevices();
+  await pollState();
+  renderNodes();
+
+  document.querySelectorAll('.add').forEach(b => b.addEventListener('click', () => addNode(b.dataset.type)));
+  $('#btn-restart').onclick = async () => { toast((await api('/engine/restart', 'POST')).message); setTimeout(pollState, 500); };
+  $('#btn-record').onclick = async () => { toast((await api('/action', 'POST', { action: 'record' })).message); pollState(); };
+  $('#btn-settings').onclick = () => side && side.kind === 'settings' ? closeSide() : openSide('settings');
+  $('#btn-update').onclick = applyUpdate;
+  $('#side-close').onclick = closeSide;
+  $('#canvas').addEventListener('mousedown', e => { if (e.target.id === 'canvas' || e.target.id === 'nodes' || e.target.id === 'wires') select(null); });
+
+  document.addEventListener('keydown', async e => {
+    const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
+    if (typing) return;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && sel) {
+      e.preventDefault();
+      if (sel.kind === 'node') removeNode(sel.id); else removeLink(sel.id);
+      return;
+    }
+    // In-window hotkeys (when the system can't do global ones).
+    if (ST && !ST.hotkeysGlobal) {
+      const c = comboFromEvent(e);
+      if (!c) return;
+      const b = S.hotkeys.find(h => normCombo(h.keys) === normCombo(c));
+      if (b) {
+        e.preventDefault();
+        const r = await api('/action', 'POST', { action: b.action, target: b.target });
+        toast(r.message);
+        pollState();
+      }
+    }
+  });
+
+  setInterval(pollState, 1000);
+  setInterval(async () => { if (await loadDevices()) renderNodes(); }, 8000);
+  pollMeters();
+}
+
+init().catch(e => {
+  document.body.innerHTML = `<p style="padding:40px">Couldn't load SoundSocket: ${e.message}</p>`;
+});

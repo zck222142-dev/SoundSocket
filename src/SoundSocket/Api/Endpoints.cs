@@ -1,0 +1,99 @@
+using SoundSocket.Platform;
+using SoundSocket.Settings;
+
+namespace SoundSocket.Api;
+
+public static class Endpoints
+{
+    public sealed record ActionRequest(string Action, string? Target);
+    public sealed record NameRequest(string Name);
+
+    public static void Map(WebApplication app, AppState state, IHostApplicationLifetime lifetime)
+    {
+        var api = app.MapGroup("/api");
+
+        api.MapGet("/ping", () => Results.Json(new { app = "SoundSocket", version = state.Updater.Status.Current }));
+
+        api.MapGet("/state", () => Results.Json(new
+        {
+            version = state.Updater.Status.Current,
+            revision = state.Revision,
+            platform = state.Backend.Name,
+            engine = new
+            {
+                running = state.Engine.Running,
+                errors = state.Engine.NodeErrors,
+                recording = state.Engine.IsRecording,
+                recordings = state.Engine.CurrentRecordings,
+            },
+            hotkeysGlobal = state.Hotkeys.IsGlobal,
+            hotkeyProblems = state.HotkeyProblems,
+            virtualDeviceProblems = state.VirtualDeviceProblems,
+            update = state.Updater.Status,
+        }));
+
+        api.MapGet("/devices", () =>
+        {
+            var b = state.Backend;
+            return Results.Json(new
+            {
+                inputs = b.GetInputs(),
+                outputs = b.GetOutputs(),
+                loopbacks = b.GetLoopbacks(),
+                apps = b.GetApps(),
+                supportsAppCapture = b.SupportsAppCapture,
+                supportsVirtualDevices = b.SupportsVirtualDevices,
+            });
+        });
+
+        api.MapGet("/settings", () => Results.Json(state.Settings, SettingsStore.Json));
+
+        api.MapPut("/settings", async (HttpRequest req) =>
+        {
+            var s = await req.ReadFromJsonAsync<AppSettings>(SettingsStore.Json);
+            if (s == null) return Results.BadRequest("No settings sent.");
+            state.Update(s);
+            return Results.Json(new { ok = true, revision = state.Revision });
+        });
+
+        api.MapGet("/meters", () => Results.Json(state.Engine.ReadMeters()));
+
+        api.MapPost("/engine/restart", () => Results.Json(new { message = state.RunAction(HotkeyActions.Restart, null) }));
+
+        api.MapPost("/action", (ActionRequest r) => Results.Json(new { message = state.RunAction(r.Action, r.Target) }));
+
+        api.MapPost("/recordings/open", () =>
+        {
+            var s = state.Settings;
+            BrowserLauncher.OpenFolder(string.IsNullOrWhiteSpace(s.RecordingsFolder) ? AppPaths.DefaultRecordingsDir : s.RecordingsFolder!);
+            return Results.Json(new { ok = true });
+        });
+
+        api.MapGet("/update/check", async () => Results.Json(await state.Updater.CheckAsync()));
+
+        api.MapPost("/update/apply", async () =>
+        {
+            var ok = await state.Updater.ApplyAsync();
+            if (ok)
+            {
+                // Give the browser a moment to get the answer, then close so the files can be swapped.
+                _ = Task.Run(async () => { await Task.Delay(800); lifetime.StopApplication(); });
+            }
+            return Results.Json(new { ok, error = state.Updater.Status.Error });
+        });
+
+        api.MapPost("/quit", () =>
+        {
+            _ = Task.Run(async () => { await Task.Delay(300); lifetime.StopApplication(); });
+            return Results.Json(new { ok = true });
+        });
+
+        api.MapGet("/paths", () => Results.Json(new
+        {
+            settings = Path.Combine(AppPaths.ConfigDir, "settings.json"),
+            log = Log.FilePath,
+            recordings = AppPaths.DefaultRecordingsDir,
+            install = AppPaths.InstallDir,
+        }));
+    }
+}

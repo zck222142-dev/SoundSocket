@@ -1,0 +1,33 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{7DE43D62-8300-4649-B64B-5382D2E1D78F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoundSocket", "src\SoundSocket\SoundSocket.csproj", "{BA27425C-1701-41B8-BF95-9D53D53C13F8}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{CC59DEB8-E61D-4C60-8663-86EFAF0A2551}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoundSocket.Tests", "tests\SoundSocket.Tests\SoundSocket.Tests.csproj", "{539FAE52-B069-4679-B3A7-E38A08C5377B}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{BA27425C-1701-41B8-BF95-9D53D53C13F8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BA27425C-1701-41B8-BF95-9D53D53C13F8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BA27425C-1701-41B8-BF95-9D53D53C13F8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BA27425C-1701-41B8-BF95-9D53D53C13F8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{539FAE52-B069-4679-B3A7-E38A08C5377B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{539FAE52-B069-4679-B3A7-E38A08C5377B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{539FAE52-B069-4679-B3A7-E38A08C5377B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{539FAE52-B069-4679-B3A7-E38A08C5377B}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{BA27425C-1701-41B8-BF95-9D53D53C13F8} = {7DE43D62-8300-4649-B64B-5382D2E1D78F}
+		{539FAE52-B069-4679-B3A7-E38A08C5377B} = {CC59DEB8-E61D-4C60-8663-86EFAF0A2551}
+	EndGlobalSection
+EndGlobal

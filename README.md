@@ -1,0 +1,87 @@
+# SoundSocket
+
+Send any audio anywhere on your PC. SoundSocket takes sound from any input (a mic, everything playing on a speaker, or a single app) and sends it to any output, with a noise gate, equalizer and compressor on every node.
+
+It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's own audio systems. You don't need to install any drivers.
+
+## Features
+
+- **Node graph routing**: drag wires from sources to destinations. One source can go to many outputs, and many sources can mix into one.
+- **Sources**: microphones and line-ins, **speaker capture** (everything playing on an output), and **app audio** (just one app, Windows 11).
+- **Effects on every node**: noise gate, 6-band equalizer (with low cut), compressor, volume, mute.
+- **Recorder**: add a Recorder node, wire things into it, press Record. Saves `.wav` files.
+- **Audio monitoring** (optional): hear any source in your headphones with one button.
+- **Restart audio engine** button and hotkey. The engine also restarts by itself when a device is unplugged or plugged back in.
+- **Hotkeys** for record, restart engine, mute/unmute a node or wire, and monitor on/off. On Windows they work everywhere, even in games.
+- **Start with your computer** (optional), quietly in the background.
+- **Custom virtual devices** (Linux): make new "SoundSocket" outputs and mics that other apps (Discord, OBS…) can pick.
+- **One-press updates** from inside the app.
+
+## Install
+
+1. Download the newest release from the [Releases page](https://github.com/zck222142-dev/soundsocket/releases):
+   - Windows: `SoundSocket-win-x64.zip`
+   - Linux: `SoundSocket-linux-x64.tar.gz`
+2. Unzip it into a folder you own, such as `Documents\SoundSocket` or `~/Apps/SoundSocket`. Don't use Program Files, because SoundSocket needs to be able to update itself there.
+3. Run `SoundSocket` (`SoundSocket.exe` on Windows). The window opens on its own.
+
+The window is a page that SoundSocket serves only on your own PC (`http://127.0.0.1:8417`). Other computers can't reach it. On Windows it opens in Microsoft Edge's app mode, so it looks like a normal window. If you close the window, audio keeps running. Run SoundSocket again to bring the window back. To stop SoundSocket completely, use **Settings → Quit**.
+
+## Using it
+
+1. Click a source on the left (for example **Mic / Input**) and a destination (for example **Output**).
+2. Pick the device in each node's dropdown.
+3. Drag from the teal dot on the source to the destination.
+4. Click **Effects** on a node to set the gate, EQ and compressor. Click a wire to change its volume.
+
+### Updating
+
+When a new version is out, an **Update** button appears in the top bar. Press it. SoundSocket downloads the update, closes, swaps its files and opens again.
+
+### Hotkeys on Linux
+
+Linux doesn't let apps grab keys system-wide, so hotkeys only work while the SoundSocket window is focused. For keys that work everywhere, add a custom shortcut in your desktop's keyboard settings that runs:
+
+```
+/path/to/SoundSocket --action record
+/path/to/SoundSocket --action restart
+```
+
+## Limits right now
+
+- **Virtual devices on Windows** (for example a "SoundSocket Mic" that Discord can pick) need a signed audio driver, which SoundSocket doesn't have yet. On Windows, SoundSocket can capture from any mic, app or speaker and send it to any **real** output.
+- **App audio** needs Windows 11. On Linux, set the app's output to a SoundSocket virtual device instead.
+- Mac isn't supported.
+
+## Building from source
+
+You need the [.NET 8 SDK](https://dotnet.microsoft.com/download).
+
+```
+dotnet build SoundSocket.sln
+dotnet test SoundSocket.sln
+dotnet run --project src/SoundSocket
+```
+
+On Linux you also need `libpulse` and `pactl`. Almost every desktop distro already has them, including PipeWire-based ones.
+
+### Making a release
+
+Push a tag like `v0.2.0`:
+
+```
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+GitHub Actions builds Windows and Linux versions and publishes the release. Everyone's Update button will then offer it.
+
+## How it's made
+
+- C# / .NET 8, using only Microsoft's own libraries.
+- Windows audio: WASAPI (Windows' own audio system), with our own code to talk to it. App capture uses Windows 11's process loopback feature.
+- Linux audio: the PulseAudio API, which PipeWire also provides.
+- Effects are written from the math. For example, the EQ filters follow the well-known "Audio EQ Cookbook" formulas.
+- The window is plain HTML/CSS/JavaScript with no outside libraries.
+
+Settings live in `%APPDATA%\SoundSocket` (Windows) or `~/.config/soundsocket` (Linux), along with a log file.

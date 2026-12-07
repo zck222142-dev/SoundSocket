@@ -1,0 +1,172 @@
+using SoundSocket.Audio;
+using SoundSocket.Engine;
+using SoundSocket.Platform;
+using SoundSocket.Settings;
+using SoundSocket.Update;
+
+namespace SoundSocket.Api;
+
+/// <summary>Holds the current settings and ties the engine, hotkeys and auto start together.</summary>
+public sealed class AppState : IDisposable
+{
+    private readonly object _lock = new();
+    private readonly SettingsStore _store;
+    private AppSettings _settings;
+    private Timer? _watchdog;
+    private string _deviceSignature = "";
+
+    public IAudioBackend Backend { get; }
+    public AudioEngine Engine { get; }
+    public Updater Updater { get; } = new();
+    public IHotkeyService Hotkeys { get; }
+    public List<string> HotkeyProblems { get; private set; } = [];
+    public List<string> VirtualDeviceProblems { get; private set; } = [];
+    public string Url { get; }
+
+    /// <summary>Goes up every time settings change, so the window knows to reload them.</summary>
+    public int Revision { get; private set; }
+
+    public AppState(SettingsStore store, AppSettings settings, IAudioBackend backend)
+    {
+        _store = store;
+        _settings = settings;
+        Backend = backend;
+        Engine = new AudioEngine(backend);
+        Engine.RestartRequested += () => { Log.Info("A device changed. Restarting engine."); RestartEngine(); };
+        Hotkeys = HotkeyServiceFactory.Create(b => RunAction(b.Action, b.Target));
+        Url = $"http://127.0.0.1:{settings.Port}/";
+    }
+
+    public AppSettings Settings
+    {
+        get { lock (_lock) return SettingsStore.Clone(_settings); }
+    }
+
+    public void Start()
+    {
+        lock (_lock)
+        {
+            VirtualDeviceProblems = Backend.EnsureVirtualDevices(_settings.VirtualDevices).ToList();
+            Engine.Start(_settings);
+            HotkeyProblems = Hotkeys.Apply(_settings.Hotkeys).ToList();
+            AutoStart.Apply(_settings.AutoStart);
+            _deviceSignature = DeviceSignature();
+        }
+        // Every few seconds: if something failed to open and the device list changed
+        // (e.g. headset plugged back in), restart so it comes back on its own.
+        _watchdog = new Timer(_ => Watchdog(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    public void Update(AppSettings incoming)
+    {
+        incoming = SettingsStore.Normalize(incoming);
+        lock (_lock)
+        {
+            var old = _settings;
+            incoming.Port = old.Port; // port changes need a restart; set it in the file
+            _settings = incoming;
+            Revision++;
+            _store.Save(incoming);
+
+            if (!old.VirtualDevices.SequenceEqual(incoming.VirtualDevices))
+            {
+                foreach (var removed in old.VirtualDevices.Except(incoming.VirtualDevices))
+                    try { Backend.RemoveVirtualDevice(removed); } catch (Exception e) { Log.Warn(e.Message); }
+                VirtualDeviceProblems = Backend.EnsureVirtualDevices(incoming.VirtualDevices).ToList();
+            }
+
+            Engine.Apply(incoming);
+
+            if (!SameHotkeys(old.Hotkeys, incoming.Hotkeys))
+                HotkeyProblems = Hotkeys.Apply(incoming.Hotkeys).ToList();
+
+            if (old.AutoStart != incoming.AutoStart) AutoStart.Apply(incoming.AutoStart);
+        }
+    }
+
+    public void RestartEngine()
+    {
+        lock (_lock)
+        {
+            Engine.Start(_settings);
+            _deviceSignature = DeviceSignature();
+        }
+    }
+
+    /// <summary>Runs a hotkey / button action. Returns a short message for the user.</summary>
+    public string RunAction(string action, string? target)
+    {
+        switch (action)
+        {
+            case HotkeyActions.Restart:
+                RestartEngine();
+                return "Audio engine restarted.";
+
+            case HotkeyActions.Record:
+                if (!Engine.HasRecorder) return "Add a Recorder node and wire something into it first.";
+                var files = Engine.SetRecording(!Engine.IsRecording);
+                return Engine.IsRecording ? $"Recording ({files.Count} file{(files.Count == 1 ? "" : "s")})." : "Recording saved.";
+
+            case HotkeyActions.ToggleMute:
+            case HotkeyActions.ToggleMonitor:
+            case HotkeyActions.ToggleLink:
+                var s = Settings;
+                if (action == HotkeyActions.ToggleLink)
+                {
+                    var link = s.Graph.Links.FirstOrDefault(l => l.Id == target);
+                    if (link == null) return "That wire doesn't exist anymore.";
+                    link.Muted = !link.Muted;
+                    Update(s);
+                    return link.Muted ? "Wire muted." : "Wire unmuted.";
+                }
+                var node = s.Graph.Nodes.FirstOrDefault(n => n.Id == target);
+                if (node == null) return "That node doesn't exist anymore.";
+                if (action == HotkeyActions.ToggleMute) node.Muted = !node.Muted;
+                else node.Monitor = !node.Monitor;
+                Update(s);
+                return action == HotkeyActions.ToggleMute
+                    ? $"{node.Name}: {(node.Muted ? "muted" : "unmuted")}"
+                    : $"{node.Name}: monitor {(node.Monitor ? "on" : "off")}";
+
+            default:
+                return $"Unknown action \"{action}\".";
+        }
+    }
+
+    private void Watchdog()
+    {
+        try
+        {
+            if (Engine.NodeErrors.Count == 0) return;
+            var sig = DeviceSignature();
+            if (sig != _deviceSignature)
+            {
+                Log.Info("Device list changed. Restarting engine.");
+                RestartEngine();
+            }
+        }
+        catch (Exception e) { Log.Warn($"Watchdog: {e.Message}"); }
+    }
+
+    private string DeviceSignature()
+    {
+        try
+        {
+            return string.Join("|", Backend.GetInputs().Select(d => d.Id))
+                 + "#" + string.Join("|", Backend.GetOutputs().Select(d => d.Id))
+                 + "#" + string.Join("|", Backend.GetApps().Select(a => a.Id));
+        }
+        catch { return ""; }
+    }
+
+    private static bool SameHotkeys(List<HotkeyBinding> a, List<HotkeyBinding> b) =>
+        a.Count == b.Count && a.Zip(b).All(p => p.First.Keys == p.Second.Keys && p.First.Action == p.Second.Action && p.First.Target == p.Second.Target);
+
+    public void Dispose()
+    {
+        _watchdog?.Dispose();
+        Engine.Dispose();
+        Hotkeys.Dispose();
+        Backend.Dispose();
+    }
+}
