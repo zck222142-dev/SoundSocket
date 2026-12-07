@@ -54,7 +54,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
   border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; }
 .add:hover { border-color: var(--accent); }
 .add small { display: block; color: var(--muted); font-size: 11px; }
-.add:disabled { opacity: .45; cursor: not-allowed; }
+.add:disabled, .add.unsupported { opacity: .45; }
 .help { margin-top: 16px; color: var(--muted); font-size: 12px; }
 .port-demo { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
 .port-demo.out { background: var(--src); }

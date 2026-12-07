@@ -413,6 +413,12 @@ function toggleBtn(label, cls, on, set) {
 }
 
 function addNode(type) {
+  if ((type === 'app' || type === 'discord') && !D.supportsAppCapture) {
+    toast(D.isWindows
+      ? `Capturing one app needs Windows 10 version 2004 or newer. This PC is Windows build ${D.osBuild}. Run Windows Update to get it.`
+      : 'Capturing one app isn\'t available on this system.');
+    return;
+  }
   if (type === 'discord') return addNode2('app', { name: 'Discord', deviceId: 'discord' });
   return addNode2(type, {});
 }
@@ -942,8 +948,8 @@ let lastDevices = '';
 async function loadDevices() {
   D = await api('/devices');
   if (D.isWindows) await loadPlugin();
-  $('#add-app').disabled = !D.supportsAppCapture;
-  $('#add-discord').disabled = !D.supportsAppCapture;
+  // Don't grey these out silently: if app capture isn't possible, clicking explains why.
+  for (const b of [$('#add-app'), $('#add-discord')]) b.classList.toggle('unsupported', !D.supportsAppCapture);
   const sig = JSON.stringify(D) + JSON.stringify(PLUG.mics);
   const changed = sig !== lastDevices;
   lastDevices = sig;

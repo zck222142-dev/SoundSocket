@@ -44,6 +44,7 @@ public static class Endpoints
                 supportsAppCapture = b.SupportsAppCapture,
                 supportsVirtualDevices = b.SupportsVirtualDevices,
                 isWindows = OperatingSystem.IsWindows(),
+                osBuild = Environment.OSVersion.Version.Build,
             });
         });
 

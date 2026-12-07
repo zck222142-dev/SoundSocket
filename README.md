@@ -7,7 +7,8 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
 ## Features
 
 - **Node graph routing**: drag wires from sources to destinations. One source can go to many outputs, and many sources can mix into one.
-- **Sources**: microphones and line-ins, **speaker capture** (everything playing on an output), and **app audio** (just one app, Windows 11).
+- **Sources**: microphones and line-ins, **speaker capture** (everything playing on an output), **app audio** (just one app), and a **💬 Discord** source for your friends' voices.
+- **Send to Discord mic** (beta): Discord or any app hears SoundSocket as your mic. Windows uses the SoundSocket mic plug-in (no driver needed); Linux uses a SoundSocket virtual mic.
 - **Effect pedals**: each one is its own node with a wire in, a wire out and a footswitch. Chain them like `Mic → Noise suppression → Gate → EQ → Compressor → Headphones`, split one chain to several outputs, or wire several sources into one pedal to mix them.
   - 🧹 **Noise suppression**: learns your background noise (fans, hiss, hum) and removes it.
   - 🚪 **Noise gate**: silences quiet noise between words.
@@ -65,8 +66,8 @@ Linux doesn't let apps grab keys system-wide, so hotkeys only work while the Sou
 
 ## Limits right now
 
-- **Virtual devices on Windows** (for example a "SoundSocket Mic" that Discord can pick) need a signed audio driver, which SoundSocket doesn't have yet. On Windows, SoundSocket can capture from any mic, app or speaker and send it to any **real** output.
-- **App audio** needs Windows 11. On Linux, set the app's output to a SoundSocket virtual device instead.
+- **Brand-new virtual devices on Windows** need a signed audio driver, which SoundSocket doesn't have. To get SoundSocket into Discord on Windows, use the mic plug-in instead (Settings → Discord mic plug-in).
+- **App audio and the Discord source** need Windows 10 version 2004 or newer (any up-to-date Windows 10 or 11).
 - Mac isn't supported.
 
 ## Building from source
@@ -90,7 +91,7 @@ You can also publish a release by hand on GitHub. The build then attaches the fi
 ## How it's made
 
 - C# / .NET 8, using only Microsoft's own libraries.
-- Windows audio: WASAPI (Windows' own audio system), with our own code to talk to it. App capture uses Windows 11's process loopback feature.
+- Windows audio: WASAPI (Windows' own audio system), with our own code to talk to it. App capture uses Windows' process loopback feature (Windows 10 version 2004 and newer).
 - Linux audio: the PulseAudio API, which PipeWire also provides.
 - Effects are written from the math. For example, the EQ filters follow the well-known "Audio EQ Cookbook" formulas.
 - The window is plain HTML/CSS/JavaScript with no outside libraries.
