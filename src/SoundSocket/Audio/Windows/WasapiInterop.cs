@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 // Our own declarations of the Windows Core Audio (WASAPI) COM interfaces,
 // written from Microsoft's documentation. Method order MUST match the Windows headers.
@@ -7,6 +8,7 @@ namespace SoundSocket.Audio.Windows;
 internal enum EDataFlow { Render = 0, Capture = 1, All = 2 }
 internal enum ERole { Console = 0, Multimedia = 1, Communications = 2 }
 
+[SupportedOSPlatform("windows")]
 internal static class Wasapi
 {
     public const int DEVICE_STATE_ACTIVE = 0x1;
