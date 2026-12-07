@@ -142,8 +142,7 @@ public sealed class Updater
             if (!CanWrite(installDir))
                 throw new InvalidOperationException($"SoundSocket can't write to {installDir}. Move it to a folder you own (like Documents or your home folder).");
 
-            var work = Path.Combine(Path.GetTempPath(), "soundsocket-update");
-            if (Directory.Exists(work)) Directory.Delete(work, true);
+            var work = NewWorkDir();
             var staging = Path.Combine(work, "files");
             Directory.CreateDirectory(staging);
             var archive = Path.Combine(work, asset.Name);
@@ -154,13 +153,17 @@ public sealed class Updater
                 await src.CopyToAsync(dst);
 
             Status.Stage = "Unpacking…";
-            if (archive.EndsWith(".zip")) ZipFile.ExtractToDirectory(archive, staging);
-            else
+            // Antivirus often scans a new download for a few seconds and locks it meanwhile, so retry.
+            await RetryAsync(async () =>
             {
-                await using var fs = File.OpenRead(archive);
-                await using var gz = new GZipStream(fs, CompressionMode.Decompress);
-                await TarFile.ExtractToDirectoryAsync(gz, staging, overwriteFiles: true);
-            }
+                if (archive.EndsWith(".zip")) ZipFile.ExtractToDirectory(archive, staging, overwriteFiles: true);
+                else
+                {
+                    await using var fs = new FileStream(archive, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    await using var gz = new GZipStream(fs, CompressionMode.Decompress);
+                    await TarFile.ExtractToDirectoryAsync(gz, staging, overwriteFiles: true);
+                }
+            });
 
             // If the archive has a single top folder, use what's inside it.
             var entries = Directory.GetFileSystemEntries(staging);
@@ -193,9 +196,7 @@ public sealed class Updater
     /// </summary>
     private async Task ApplyDebAsync(string url, string installDir)
     {
-        var work = Path.Combine(Path.GetTempPath(), "soundsocket-update");
-        if (Directory.Exists(work)) Directory.Delete(work, true);
-        Directory.CreateDirectory(work);
+        var work = NewWorkDir();
         var deb = Path.Combine(work, "soundsocket.deb");
 
         Status.Stage = "Downloading…";
@@ -216,7 +217,7 @@ public sealed class Updater
             $"pkexec sh -c 'apt-get install -y --allow-downgrades \"{deb}\" || dpkg -i \"{deb}\"'\n" +
             // Reopen SoundSocket either way (even if the password box was cancelled).
             $"nohup \"{installDir}/SoundSocket\" --updated >/dev/null 2>&1 &\n");
-        var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = work };
+        var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() };
         psi.ArgumentList.Add(script);
         Process.Start(psi);
     }
@@ -229,15 +230,24 @@ public sealed class Updater
             var script = Path.Combine(work, "update.cmd");
             File.WriteAllText(script,
                 "@echo off\r\n" +
+                "set n=0\r\n" +
                 ":wait\r\n" +
-                $"tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul && (timeout /t 1 /nobreak >nul & goto wait)\r\n" +
-                $"robocopy \"{staging}\" \"{installDir}\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n" +
+                // Wait for SoundSocket to close. If it hasn't after 20 seconds, close it by force.
+                $"tasklist /FI \"PID eq {pid}\" /NH 2>nul | find \" {pid} \" >nul || goto copy\r\n" +
+                "set /a n+=1\r\n" +
+                $"if %n% GEQ 20 taskkill /PID {pid} /F >nul 2>&1\r\n" +
+                "ping 127.0.0.1 -n 2 >nul\r\n" + // 1 second pause (works without a visible window)
+                "goto wait\r\n" +
+                ":copy\r\n" +
+                // Keep retrying for up to a minute if antivirus or Windows still holds a file.
+                $"robocopy \"{staging}\" \"{installDir}\" /E /R:60 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n" +
                 $"start \"\" \"{Path.Combine(installDir, exeName)}\" --updated\r\n");
             Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{script}\"")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                WorkingDirectory = work,
+                // Not the update folder: a script sitting in a folder keeps it locked.
+                WorkingDirectory = Path.GetTempPath(),
             });
         }
         else
@@ -249,9 +259,32 @@ public sealed class Updater
                 $"cp -a \"{staging}/.\" \"{installDir}/\"\n" +
                 $"chmod +x \"{installDir}/{exeName}\"\n" +
                 $"nohup \"{installDir}/{exeName}\" --updated >/dev/null 2>&1 &\n");
-            var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = work };
+            var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() };
             psi.ArgumentList.Add(script);
             Process.Start(psi);
+        }
+    }
+
+    /// <summary>A new, empty folder for this update attempt. Old ones are cleaned up if possible.</summary>
+    private static string NewWorkDir()
+    {
+        var tmp = Path.GetTempPath();
+        foreach (var old in Directory.GetDirectories(tmp, "soundsocket-update*"))
+        {
+            try { Directory.Delete(old, true); } catch { /* still in use: leave it */ }
+        }
+        var dir = Path.Combine(tmp, $"soundsocket-update-{DateTime.Now:yyyyMMdd-HHmmss}-{Environment.ProcessId}");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static async Task RetryAsync(Func<Task> action)
+    {
+        for (int i = 0; ; i++)
+        {
+            try { await action(); return; }
+            catch (IOException) when (i < 20) { await Task.Delay(500); }
+            catch (UnauthorizedAccessException) when (i < 20) { await Task.Delay(500); }
         }
     }
 

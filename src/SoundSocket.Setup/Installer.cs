@@ -237,8 +237,8 @@ public static class Installer
         for (int i = 0; ; i++)
         {
             try { a(); return; }
-            catch (IOException) when (i < 10) { Thread.Sleep(500); }
-            catch (UnauthorizedAccessException) when (i < 10) { Thread.Sleep(500); }
+            catch (IOException) when (i < 40) { Thread.Sleep(500); }
+            catch (UnauthorizedAccessException) when (i < 40) { Thread.Sleep(500); }
         }
     }
 

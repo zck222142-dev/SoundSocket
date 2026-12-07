@@ -102,6 +102,9 @@ app.Lifetime.ApplicationStarted.Register(() =>
 app.Lifetime.ApplicationStopping.Register(() =>
 {
     Log.Info("Shutting down.");
+    // Safety net: if anything hangs while closing, end the process anyway so updates can replace the files.
+    new Thread(() => { Thread.Sleep(8000); Log.Warn("Shutdown took too long; forcing exit."); Environment.Exit(0); })
+    { IsBackground = true }.Start();
     state.Dispose();
 });
 
