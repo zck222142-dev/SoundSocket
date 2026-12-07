@@ -133,7 +133,7 @@ public static class MicPluginInstaller
         }
 
         RestartAudio();
-        return "The mic plug-in is installed. Add a \"Send to Discord mic\" node and wire your chain into it.";
+        return "The mic plug-in is installed. Add a 🔌 Virtual mic node set to this mic and wire your chain into it.";
     }
 
     private static string Uninstall(string deviceId)

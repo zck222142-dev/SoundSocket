@@ -8,7 +8,7 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
 
 - **Node graph routing**: drag wires from sources to destinations. One source can go to many outputs, and many sources can mix into one.
 - **Sources**: microphones and line-ins, **speaker capture** (everything playing on an output), **app audio** (just one app), and a **💬 Discord** source for your friends' voices.
-- **Send to Discord mic**: Discord or any app hears SoundSocket as a mic.
+- **🔌 Virtual mic** (shows as **"CABLE Input (VB-Audio Virtual Cable)"** when VB-Cable is installed): Discord or any app hears SoundSocket as a mic.
   - Windows: the installer can add **VB-Cable** for you; then Discord picks **"CABLE Output"**. (Or try the beta SoundSocket mic plug-in, which needs no extra driver.)
   - Linux: Discord picks **"SoundSocket Discord Mic"**.
 - **Effect pedals**: each one is its own node with a wire in, a wire out and a footswitch. Chain them like `Mic → Noise suppression → Gate → EQ → Compressor → Headphones`, split one chain to several outputs, or wire several sources into one pedal to mix them.

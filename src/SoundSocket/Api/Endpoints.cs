@@ -46,6 +46,8 @@ public static class Endpoints
                 isWindows = OperatingSystem.IsWindows(),
                 osBuild = Environment.OSVersion.Version.Build,
                 vbCable = OperatingSystem.IsWindows() && b is SoundSocket.Audio.Windows.WasapiBackend w && w.FindVbCable() != null,
+                // VB-Cable's real device name, e.g. "CABLE Input (VB-Audio Virtual Cable)"
+                vbCableName = OperatingSystem.IsWindows() && b is SoundSocket.Audio.Windows.WasapiBackend w2 ? w2.FindVbCable()?.Name : null,
             });
         });
 

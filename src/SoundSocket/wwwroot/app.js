@@ -137,7 +137,7 @@ const TYPES = {
   delay:      { label: 'Delay / Echo',    icon: '🔁', kind: 'fx' },
   output:     { label: 'Output',          icon: '🎧', kind: 'dst' },
   recorder:   { label: 'Recorder',        icon: '⏺', kind: 'dst' },
-  micsend:    { label: 'Send to Discord mic', icon: '💬', kind: 'dst' },
+  micsend:    { label: 'Virtual mic',     icon: '🔌', kind: 'dst' },
 };
 const hasOut = type => !!TYPES[type] && TYPES[type].kind !== 'dst'; // socket on the right
 const hasIn = type => !!TYPES[type] && TYPES[type].kind !== 'src';  // socket on the left
@@ -258,7 +258,11 @@ function nodeEl(n) {
   } else {
     const list = deviceList(n.type);
     if (list) {
-      const s = el('select', { onchange: e => { n.deviceId = e.target.value || null; save(); } });
+      const s = el('select', { onchange: e => {
+        n.deviceId = e.target.value || null;
+        if (n.type === 'micsend' && DEFAULT_MICSEND_NAMES.has(n.name)) { n.name = micsendName(n); renderNodes(); }
+        save();
+      } });
       s.append(el('option', { value: '' }, n.type === 'app' ? '— pick an app —' : 'System default'));
       let found = !n.deviceId;
       for (const d of list) {
@@ -437,8 +441,10 @@ function addNode2(type, extra) {
     gainDb: 0, muted: false, monitor: false, bypass: false, fx: defaultFx(),
     ...extra,
   };
-  if (type === 'micsend' && !D.isWindows) n.name = 'Send to Discord mic';
-  if (type === 'micsend' && D.isWindows && D.vbCable) n.deviceId = 'vbcable'; // simplest choice when it's there
+  if (type === 'micsend') {
+    if (D.isWindows && D.vbCable) n.deviceId = 'vbcable'; // simplest choice when it's there
+    n.name = micsendName(n);
+  }
   S.graph.nodes.push(n);
   save();
   renderNodes();
@@ -800,7 +806,7 @@ function renderSettings(body) {
   if (D.isWindows) {
     body.append(section('VB-Cable', null, null,
       el('div', { class: D.vbCable ? 'note' : 'problem' }, D.vbCable
-        ? '✓ Installed. Use a "Send to Discord mic" node set to VB-Cable, and pick "CABLE Output" as your mic in Discord.'
+        ? '✓ Installed. Add the 🔌 CABLE Input node from the left panel, and pick "CABLE Output" as your mic in Discord.'
         : 'Not installed. Run SoundSocket-Setup.exe and tick "Also install VB-Cable", then restart your PC.'),
       el('div', { class: 'note' }, 'VB-Cable is a virtual audio cable made by VB-Audio. VB-CABLE is a donationware, all participations are welcome.'),
       el('button', { class: 'btn small', onclick: () => window.open('https://vb-cable.com', '_blank') }, 'vb-cable.com')));
@@ -817,7 +823,7 @@ function renderSettings(body) {
           m.installed ? 'Remove' : 'Install')));
     }
     body.append(section('Discord mic plug-in (beta, alternative to VB-Cable)', null, null,
-      el('div', { class: 'note' }, 'Lets Discord (or any app) hear SoundSocket as your normal mic: no virtual driver needed. Install it on the mic you use in Discord, then wire your chain into a "Send to Discord mic" node. When SoundSocket is closed, the mic works like normal.'),
+      el('div', { class: 'note' }, 'Lets Discord (or any app) hear SoundSocket as your normal mic: no virtual driver needed. Install it on the mic you use in Discord, then wire your chain into a 🔌 Virtual mic node set to that mic. When SoundSocket is closed, the mic works like normal.'),
       el('div', { class: 'note' }, 'Installing asks for admin once, and Windows sound restarts for a few seconds. "Audio enhancements" must be on for that mic. Remove it here before uninstalling SoundSocket.'),
       rows.childNodes.length ? rows : el('div', { class: 'note' }, 'No microphones found.')));
   }
@@ -939,6 +945,24 @@ async function pollMeters() {
   setTimeout(pollMeters, 100);
 }
 
+// Names for the virtual-mic node: VB-Cable's real device name when that's what it uses.
+const DEFAULT_MICSEND_NAMES = new Set(['', 'Send to Discord mic', 'Virtual mic', 'SoundSocket Discord Mic']);
+function micsendName(n) {
+  if (!D.isWindows) return 'SoundSocket Discord Mic';
+  if (n.deviceId === 'vbcable' && D.vbCableName) return D.vbCableName;
+  return 'Virtual mic';
+}
+function refreshMicsendButton() {
+  const b = $('#add-micsend');
+  if (!b) return;
+  const title = D.isWindows ? (D.vbCableName || 'Virtual mic') : 'SoundSocket Discord Mic';
+  const hint = D.isWindows
+    ? (D.vbCableName ? 'VB-Cable: Discord picks "CABLE Output" as its mic' : 'Discord (or any app) hears this as a mic')
+    : 'Discord picks "SoundSocket Discord Mic" as its mic';
+  b.innerHTML = '';
+  b.append(el('b', {}, '🔌 ' + title), el('small', {}, hint));
+}
+
 // Mic plug-in status (Windows)
 let PLUG = { mics: [], installed: new Set() };
 async function loadPlugin() {
@@ -966,6 +990,7 @@ async function loadDevices() {
   if (D.isWindows) await loadPlugin();
   // Don't grey these out silently: if app capture isn't possible, clicking explains why.
   for (const b of [$('#add-app'), $('#add-discord')]) b.classList.toggle('unsupported', !D.supportsAppCapture);
+  refreshMicsendButton();
   const sig = JSON.stringify(D) + JSON.stringify(PLUG.mics);
   const changed = sig !== lastDevices;
   lastDevices = sig;
@@ -978,6 +1003,10 @@ async function init() {
   [S, P] = await Promise.all([api('/settings'), api('/paths')]);
   await loadDevices();
   await pollState();
+  let renamed = false;
+  for (const n of S.graph.nodes)
+    if (n.type === 'micsend' && DEFAULT_MICSEND_NAMES.has(n.name) && n.name !== micsendName(n)) { n.name = micsendName(n); renamed = true; }
+  if (renamed) save();
   renderNodes();
 
   document.querySelectorAll('.add').forEach(b => b.addEventListener('click', () => addNode(b.dataset.type)));
