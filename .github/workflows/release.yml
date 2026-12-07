@@ -1,10 +1,10 @@
-# Push a tag like v0.2.0 and this builds SoundSocket for Windows and Linux and publishes a GitHub release.
-# The in-app "Update" button downloads from these releases.
+# Publish a release on GitHub (tag like v0.2.0) and this builds SoundSocket for Windows and Linux
+# and attaches the files to it. The in-app "Update" button downloads from these releases.
 name: Release
 
 on:
-  push:
-    tags: ['v*']
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -25,9 +25,19 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Version from tag
+      - name: Version from tag (or release title)
         shell: bash
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          TITLE: ${{ github.event.release.name }}
+        run: |
+          V="${TAG#v}"
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then V="${TITLE#v}"; V="${V#SoundSocket }"; V="${V#v}"; fi
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Couldn't find a version number. Use a tag like v0.2.0."
+            exit 1
+          fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
 
       - name: Publish
         shell: bash
@@ -60,13 +70,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Create release
+      - name: Attach files to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        # Works both ways: tag pushed from git (makes the release) or release made on the GitHub website (adds the files to it).
-        run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "SoundSocket $GITHUB_REF_NAME" --generate-notes
-          fi
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber

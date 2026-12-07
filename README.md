@@ -67,7 +67,7 @@ On Linux you also need `libpulse` and `pactl`. Almost every desktop distro alrea
 
 ### Making a release
 
-Bump `<Version>` in `src/SoundSocket/SoundSocket.csproj`. Then on GitHub, go to **Releases → Draft a new release**, type a new tag like `v0.2.0`, and press **Publish release**. (Pushing a `v0.2.0` tag from git works too.)
+Bump `<Version>` in `src/SoundSocket/SoundSocket.csproj`. Then on GitHub, go to **Releases → Draft a new release**, type a new tag like `v0.2.0`, and press **Publish release**.
 
 GitHub Actions then builds the Windows and Linux versions and attaches them to the release. This takes about 3 minutes. After that, everyone's Update button offers the new version.
 

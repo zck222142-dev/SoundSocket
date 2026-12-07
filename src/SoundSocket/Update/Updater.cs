@@ -78,7 +78,8 @@ public sealed class Updater
         {
             var rel = await _http.GetFromJsonAsync<ReleaseInfo>($"https://api.github.com/repos/{Repo}/releases/latest");
             if (rel == null) throw new InvalidOperationException("No release info.");
-            var latest = ParseVersion(rel.TagName);
+            // Use the tag (v1.2.3); if that isn't a version, try the release title.
+            var latest = ParseVersion(rel.TagName) ?? ParseVersion(rel.Name?.Replace("SoundSocket", "").Trim());
             _latest = rel;
             Status.Latest = latest?.ToString(3) ?? rel.TagName;
             Status.Notes = rel.Body;
@@ -223,6 +224,7 @@ public sealed class Updater
     private sealed class ReleaseInfo
     {
         [JsonPropertyName("tag_name")] public string TagName { get; set; } = "";
+        [JsonPropertyName("name")] public string? Name { get; set; }
         [JsonPropertyName("body")] public string? Body { get; set; }
         [JsonPropertyName("assets")] public List<ReleaseAsset> Assets { get; set; } = [];
     }
