@@ -716,3 +716,191 @@ public class AppCaptureTests
         Assert.IsTrue(parents.ContainsKey(me.Id));
     }
 }
+
+[TestClass]
+public class ExpertModeTests
+{
+    // Stereo sine; left and right amplitudes can differ.
+    private static float[] Tone(double hz, double ampL, double ampR, int frames = 48000)
+    {
+        var x = new float[frames * 2];
+        for (int i = 0; i < frames; i++)
+        {
+            double s = Math.Sin(2 * Math.PI * hz * i / 48000.0);
+            x[i * 2] = (float)(s * ampL);
+            x[i * 2 + 1] = (float)(s * ampR);
+        }
+        return x;
+    }
+
+    private static double ChannelDb(float[] x, int ch, int skipFrames = 12000)
+    {
+        double sum = 0; int n = 0;
+        for (int i = skipFrames * 2 + ch; i < x.Length; i += 2) { sum += x[i] * x[i]; n++; }
+        return Db.FromGain(Math.Sqrt(sum / n) * Math.Sqrt(2)); // sine peak level
+    }
+
+    private static Equalizer Eq(bool expert, params EqBand[] bands)
+    {
+        var eq = new Equalizer();
+        eq.Update(new EqConfig { Expert = expert, Bands = bands.ToList() });
+        return eq;
+    }
+
+    [TestMethod]
+    public void SteeperCutsCutMore()
+    {
+        double At(int slope)
+        {
+            var x = Tone(100, 0.5, 0.5);
+            Eq(true, new EqBand { Type = EqBandTypes.HighPass, Freq = 200, Q = 0.707, Slope = slope }).Process(x);
+            return ChannelDb(x, 0) - Db.FromGain(0.5);
+        }
+        double s6 = At(6), s12 = At(12), s24 = At(24), s48 = At(48);
+        // One octave below the cut: about -7, -12, -24, -48 dB (Butterworth).
+        Assert.AreEqual(-7, s6, 1.5);
+        Assert.AreEqual(-12.3, s12, 1.5);
+        Assert.AreEqual(-24, s24, 2);
+        Assert.IsTrue(s48 < -42, $"48 dB/oct gave {s48:F1}");
+        // Above the cut nothing changes.
+        var hi = Tone(2000, 0.5, 0.5);
+        Eq(true, new EqBand { Type = EqBandTypes.HighPass, Freq = 200, Q = 0.707, Slope = 48 }).Process(hi);
+        Assert.AreEqual(Db.FromGain(0.5), ChannelDb(hi, 0), 0.3);
+    }
+
+    [TestMethod]
+    public void BasicModeIgnoresExpertSettings()
+    {
+        var x = Tone(100, 0.5, 0.5);
+        Eq(false, new EqBand { Type = EqBandTypes.HighPass, Freq = 200, Q = 0.707, Slope = 48, Channel = EqChannels.Left }).Process(x);
+        Assert.AreEqual(-12.3, ChannelDb(x, 0) - Db.FromGain(0.5), 1.5); // plain 12 dB/oct
+        Assert.AreEqual(ChannelDb(x, 0), ChannelDb(x, 1), 0.1);          // both channels
+    }
+
+    [TestMethod]
+    public void NotchRemovesOneFrequency()
+    {
+        var hum = Tone(3000, 0.5, 0.5);
+        Eq(true, new EqBand { Type = EqBandTypes.Notch, Freq = 3000, Q = 30 }).Process(hum);
+        Assert.IsTrue(ChannelDb(hum, 0) < -30);
+        var voice = Tone(2000, 0.5, 0.5);
+        Eq(true, new EqBand { Type = EqBandTypes.Notch, Freq = 3000, Q = 30 }).Process(voice);
+        Assert.AreEqual(Db.FromGain(0.5), ChannelDb(voice, 0), 0.3);
+    }
+
+    [TestMethod]
+    public void BandsCanChangeOneChannelOrMidSide()
+    {
+        var x = Tone(1000, 0.5, 0.5);
+        Eq(true, new EqBand { Type = EqBandTypes.Peak, Freq = 1000, Q = 1, GainDb = 6, Channel = EqChannels.Left }).Process(x);
+        Assert.AreEqual(Db.FromGain(0.5) + 6, ChannelDb(x, 0), 0.3);
+        Assert.AreEqual(Db.FromGain(0.5), ChannelDb(x, 1), 0.1);
+
+        // Same sound in both ears = all "mid": a side band does nothing, a mid band boosts both.
+        var side = Tone(1000, 0.5, 0.5);
+        Eq(true, new EqBand { Type = EqBandTypes.Peak, Freq = 1000, Q = 1, GainDb = 6, Channel = EqChannels.Side }).Process(side);
+        Assert.AreEqual(Db.FromGain(0.5), ChannelDb(side, 0), 0.1);
+        var mid = Tone(1000, 0.5, 0.5);
+        Eq(true, new EqBand { Type = EqBandTypes.Peak, Freq = 1000, Q = 1, GainDb = 6, Channel = EqChannels.Mid }).Process(mid);
+        Assert.AreEqual(Db.FromGain(0.5) + 6, ChannelDb(mid, 1), 0.3);
+    }
+
+    [TestMethod]
+    public void DynamicBandOnlyActsWhenLoud()
+    {
+        EqBand Band() => new() { Type = EqBandTypes.Peak, Freq = 3000, Q = 2, GainDb = -12, Dynamic = true, ThresholdDb = -30, AttackMs = 5, ReleaseMs = 50 };
+        var quiet = Tone(3000, 0.005, 0.005); // -46 dB: under the threshold
+        Eq(true, Band()).Process(quiet);
+        Assert.AreEqual(Db.FromGain(0.005), ChannelDb(quiet, 0), 0.5);
+        var loud = Tone(3000, 0.5, 0.5);      // -6 dB: way over → full -12 dB
+        Eq(true, Band()).Process(loud);
+        Assert.AreEqual(Db.FromGain(0.5) - 12, ChannelDb(loud, 0), 1);
+    }
+
+    [TestMethod]
+    public void SoloPlaysOnlyThatBand()
+    {
+        var low = Tone(100, 0.5, 0.5);
+        Eq(true, new EqBand { Type = EqBandTypes.Peak, Freq = 3000, Q = 2, GainDb = 3, Solo = true }).Process(low);
+        Assert.IsTrue(ChannelDb(low, 0) < -30);
+    }
+
+    [TestMethod]
+    public void OutputGainAndLayout()
+    {
+        var x = Tone(1000, 0.25, 0.25);
+        var eq = new Equalizer();
+        eq.Update(new EqConfig { Expert = true, OutputDb = 6, Bands = [] });
+        eq.Process(x);
+        Assert.AreEqual(Db.FromGain(0.25) + 6, ChannelDb(x, 0), 0.1);
+
+        Equalizer.Layout(EqBandTypes.LowPass, 18, 0.707, out var types, out _);
+        CollectionAssert.AreEqual(new[] { Biquad.LowPass1, EqBandTypes.LowPass }, types);
+        Equalizer.Layout(EqBandTypes.HighPass, 48, 0.707, out types, out _);
+        Assert.AreEqual(4, types.Length);
+    }
+
+    [TestMethod]
+    public void SoftKneeIsSmooth()
+    {
+        // Hard knee: nothing below the threshold. Soft knee: starts gently before it, same far above.
+        Assert.AreEqual(0, Compressor.GainReduction(-21, -20, 4, 0), 1e-9);
+        Assert.IsTrue(Compressor.GainReduction(-21, -20, 4, 6) > 0);
+        Assert.AreEqual(Compressor.GainReduction(0, -20, 4, 0), Compressor.GainReduction(0, -20, 4, 6), 1e-9);
+        double a = Compressor.GainReduction(-23, -20, 4, 6), b = Compressor.GainReduction(-23.001, -20, 4, 6);
+        Assert.AreEqual(a, b, 0.01); // continuous at the knee edge
+    }
+
+    [TestMethod]
+    public void ParallelMixKeepsSomeOfTheOriginal()
+    {
+        var c = new Compressor();
+        c.Update(new CompressorConfig { Expert = true, ThresholdDb = -40, Ratio = 20, AttackMs = 1, ReleaseMs = 50, Mix = 0.5 });
+        var x = Enumerable.Repeat(1f, 48000).ToArray();
+        c.Process(x);
+        Assert.IsTrue(x[^1] > 0.5f && x[^1] < 0.55f, $"got {x[^1]}"); // half dry (0.5) + a little compressed
+    }
+
+    [TestMethod]
+    public void LookaheadDelaysTheSound()
+    {
+        var g = new NoiseGate();
+        g.Update(new GateConfig { Expert = true, ThresholdDb = -60, RangeDb = 0, AttackMs = 0.1, LookaheadMs = 5 }); // range 0 dB: never closes
+        var x = new float[1000];
+        x[0] = 1; x[1] = 1; // a click at the start
+        g.Process(x);
+        int delay = (int)(0.005 * 48000);
+        Assert.AreEqual(0, x[0], 1e-6);
+        Assert.AreEqual(1, x[delay * 2], 0.01);
+    }
+
+    [TestMethod]
+    public void GateCanIgnoreRumble()
+    {
+        var g = new NoiseGate();
+        g.Update(new GateConfig { Expert = true, ThresholdDb = -30, AttackMs = 1, HoldMs = 0, ReleaseMs = 5, SidechainLowCutHz = 400 });
+        var rumble = Tone(40, 0.3, 0.3); // loud, but only bass
+        g.Process(rumble);
+        Assert.IsTrue(ChannelDb(rumble, 0) < -40, "the gate shouldn't open for rumble");
+    }
+
+    [TestMethod]
+    public void ExpertSettingsAreKeptInRange()
+    {
+        var s = new AppSettings();
+        var n = new NodeConfig { Id = "e", Type = NodeTypes.Eq };
+        n.Fx.Eq.Bands = Enumerable.Range(0, 40).Select(_ => new EqBand { Slope = 7, Channel = "nope", Type = "weird", Q = 99 }).ToList();
+        n.Fx.Compressor.Detection = "x";
+        n.Fx.Compressor.Mix = 3;
+        s.Graph.Nodes.Add(n);
+        SettingsStore.Normalize(s);
+        var eq = s.Graph.Nodes.First(x => x.Id == "e").Fx;
+        Assert.AreEqual(EqConfig.MaxBands, eq.Eq.Bands.Count);
+        Assert.AreEqual(12, eq.Eq.Bands[0].Slope);
+        Assert.AreEqual(EqChannels.Stereo, eq.Eq.Bands[0].Channel);
+        Assert.AreEqual(EqBandTypes.Peak, eq.Eq.Bands[0].Type);
+        Assert.AreEqual(30, eq.Eq.Bands[0].Q);
+        Assert.AreEqual(CompressorDetection.Peak, eq.Compressor.Detection);
+        Assert.AreEqual(1, eq.Compressor.Mix);
+    }
+}

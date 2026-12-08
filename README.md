@@ -30,6 +30,10 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
   - 🔥 **Distortion**: overdrive, fuzz, bitcrusher and radio/walkie-talkie.
   - 🎚 **Gain / Mixer**: a volume knob; wire several sources in to mix them.
   - 📊 **Spectrum analyzer**: a live picture of your sound's frequencies.
+- **Expert mode** for the Equalizer, Compressor and Noise gate (tick **Expert mode** in the pedal's Edit panel). Basic mode stays as simple as before.
+  - **Equalizer**: a full-window editor with a live picture of your sound before and after. Double-click to add bands (up to 24), drag points, scroll on a point to change its width. Each band can be a low/high cut (6–48 dB/oct), shelf, bell, notch or band pass; change only the left, right, mid or side; be **dynamic** (only acts when that range gets loud, great for harsh "s" sounds or boomy notes); or be soloed to hear just that range. Plus an output volume.
+  - **Compressor**: soft knee, peak or RMS detection, ignore bass when deciding, lookahead, parallel mix, auto makeup, and a live graph showing how much it's turning down.
+  - **Noise gate**: hysteresis, listen only above/below a frequency (so rumble or hiss can't open it), lookahead, and a live open/closed meter.
   - 🔀 **Switch**: one hotkey press cuts the audio, the next brings it back (fades, so no clicks). Or set it to **push-to-talk** (silent until you hold the key) or **push-to-mute** (live until you hold the key).
   - 🎛 **Slider**: a 0–100% fader with hotkeys for up, down and silent/back.
 - **Big canvas**: drag the background to move around, scroll to zoom, ⤢ to fit everything.

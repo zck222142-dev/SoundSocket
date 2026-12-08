@@ -193,7 +193,7 @@ const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'fad
 // Switch pedal modes, and the hotkey action each one uses
 const SWITCH_MODES = { toggle: 'Press to switch on/off', 'hold-talk': 'Push-to-talk (hold the key to talk)', 'hold-mute': 'Push-to-mute (hold the key to go silent)' };
 const SWITCH_ACTION = { toggle: 'switch', 'hold-talk': 'ptt', 'hold-mute': 'ptm' };
-const BAND_TYPES = { highpass: 'Low cut', lowshelf: 'Low shelf', peak: 'Peak', highshelf: 'High shelf', lowpass: 'High cut' };
+const BAND_TYPES = { highpass: 'Low cut', lowshelf: 'Low shelf', peak: 'Peak', highshelf: 'High shelf', lowpass: 'High cut', notch: 'Notch', bandpass: 'Band pass' };
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const fmtDb = v => (v > 0 ? '+' : '') + (+v).toFixed(1) + ' dB';
@@ -268,9 +268,11 @@ function save() {
 
 function defaultFx() {
   return {
-    gate: { enabled: false, thresholdDb: -45, attackMs: 2, holdMs: 120, releaseMs: 150, rangeDb: -80 },
-    eq: { enabled: false, bands: defaultBands() },
-    compressor: { enabled: false, thresholdDb: -18, ratio: 3, attackMs: 10, releaseMs: 150, makeupDb: 0 },
+    gate: { enabled: false, thresholdDb: -45, attackMs: 2, holdMs: 120, releaseMs: 150, rangeDb: -80,
+      expert: false, hysteresisDb: 4, sidechainLowCutHz: 0, sidechainHighCutHz: 0, lookaheadMs: 0 },
+    eq: { enabled: false, expert: false, outputDb: 0, bands: defaultBands() },
+    compressor: { enabled: false, thresholdDb: -18, ratio: 3, attackMs: 10, releaseMs: 150, makeupDb: 0,
+      expert: false, kneeDb: 0, detection: 'peak', sidechainLowCutHz: 0, lookaheadMs: 0, mix: 1, autoMakeup: false },
     limiter: { ceilingDb: -1, releaseMs: 80 },
     denoise: { amount: 1, reductionDb: -20 },
     ducker: { thresholdDb: -40, amountDb: -15, attackMs: 40, holdMs: 400, releaseMs: 700 },
@@ -323,6 +325,8 @@ function renderNodes() {
   for (const n of S.graph.nodes) (n.type === 'group' ? groups : box).append(nodeEl(n));
   drawWires();
   renderTopbar();
+  // Undo or a change from elsewhere replaces the board's objects: point the EQ editor at the new one.
+  if (eqx) { const nn = nodeById(eqx.n.id); if (!nn || nn.type !== 'eq') closeEqEditor(); else if (nn !== eqx.n) { eqx.n = nn; nn.fx.eq.bands.forEach(bandDefaults); renderEqPanel(); drawEqx(); } }
 }
 
 function nodeEl(n) {
@@ -416,7 +420,15 @@ function pedalControls(n) {
     knob('Threshold', n, f.compressor, 'thresholdDb', -60, 0, 1, fmtDb),
     knob('Ratio', n, f.compressor, 'ratio', 1, 20, 0.5, fmtRatio));
   if (n.type === 'limiter') kids.push(knob('Ceiling', n, f.limiter, 'ceilingDb', -24, 0, 0.5, fmtDb));
-  if (n.type === 'eq') kids.push(eqMini(n));
+  if (n.type === 'eq') {
+    if (f.eq.expert) {
+      const cv = el('canvas', { class: 'eq-mini-canvas', width: 220, height: 64, title: 'Open the EQ editor',
+        onmousedown: e => e.stopPropagation(), onclick: e => { e.stopPropagation(); openEqEditor(n); } });
+      requestAnimationFrame(() => drawEqMini(cv, f.eq));
+      kids.push(cv, el('div', { class: 'xbadge' }, `EXPERT · ${f.eq.bands.filter(b => b.enabled).length} bands`));
+    } else kids.push(eqMini(n));
+  }
+  if ((n.type === 'compressor' && f.compressor.expert) || (n.type === 'gate' && f.gate.expert)) kids.push(el('div', { class: 'xbadge' }, 'EXPERT'));
   if (n.type === 'denoise') kids.push(
     knob('Amount', n, f.denoise, 'amount', 0, 2, 0.05, fmtPct),
     knob('Max cut', n, f.denoise, 'reductionDb', -40, -3, 1, fmtDb));
@@ -948,12 +960,15 @@ function renderFx(body, n) {
   if (n.type === 'gate') {
     const g = f.gate;
     body.append(section('Noise gate', null, null,
+      expertToggle(n, g, 'Noise gate'),
+      ...(g.expert ? gateExpertSide(n).slice(0, 1) : []),
       el('div', { class: 'note' }, 'Silences quiet background noise (fans, keyboard) between words. Put it first in the chain.'),
       slider('Threshold', g, 'thresholdDb', -80, 0, 1, fmtDb),
       slider('Attack', g, 'attackMs', 0.1, 50, 0.1, fmtMs),
       slider('Hold', g, 'holdMs', 0, 1000, 10, fmtMs),
       slider('Release', g, 'releaseMs', 5, 2000, 5, fmtMs),
-      slider('Closed level', g, 'rangeDb', -80, 0, 1, v => v <= -80 ? 'silent' : fmtDb(v))));
+      slider('Closed level', g, 'rangeDb', -80, 0, 1, v => v <= -80 ? 'silent' : fmtDb(v)),
+      ...(g.expert ? [el('h5', { class: 'xsub' }, 'Expert'), ...gateExpertSide(n).slice(1)] : [])));
   }
 
   if (n.type === 'eq') {
@@ -982,20 +997,25 @@ function renderFx(body, n) {
         el('span', { class: 'val' }, fmtHz(b.freq))));
     });
     body.append(section('Equalizer', null, null,
+      expertToggle(n, eq, 'Equalizer'),
+      ...(eq.expert ? eqExpertSide(n) : [
       el('div', { class: 'note' }, 'Shape the tone. Low cut at 80 Hz is great for mics.'),
-      bands,
+      bands]),
       el('button', { class: 'btn small', onclick: () => { eq.bands = defaultBands(); save(); renderSide(); refreshNode(n.id); } }, 'Reset EQ')));
   }
 
   if (n.type === 'compressor') {
     const c = f.compressor;
     body.append(section('Compressor', null, null,
+      expertToggle(n, c, 'Compressor'),
+      ...(c.expert ? compExpertSide(n).slice(0, 1) : []),
       el('div', { class: 'note' }, 'Evens out volume: loud parts get turned down. Raise Makeup to bring the level back up.'),
       slider('Threshold', c, 'thresholdDb', -60, 0, 1, fmtDb),
       slider('Ratio', c, 'ratio', 1, 20, 0.5, fmtRatio),
       slider('Attack', c, 'attackMs', 0.1, 100, 0.1, fmtMs),
       slider('Release', c, 'releaseMs', 10, 2000, 10, fmtMs),
-      slider('Makeup', c, 'makeupDb', 0, 24, 0.5, fmtDb)));
+      slider('Makeup', c, 'makeupDb', 0, 24, 0.5, fmtDb),
+      ...(c.expert ? [el('h5', { class: 'xsub' }, 'Expert'), ...compExpertSide(n).slice(1)] : [])));
   }
 
   if (n.type === 'denoise') {
@@ -2007,6 +2027,542 @@ function buildFromWizard(o) {
   toast('Your board is ready. Drag pedals around, or add more from the left.');
 }
 
+// ---------- Expert mode ----------
+// EQ: a full-window graph editor. Compressor and gate: extra controls plus a live graph.
+
+const EQ_TYPES = [
+  ['highpass', 'Low cut'], ['lowshelf', 'Low shelf'], ['peak', 'Bell'], ['notch', 'Notch'],
+  ['bandpass', 'Band pass'], ['highshelf', 'High shelf'], ['lowpass', 'High cut'],
+];
+const EQ_COLORS = ['#f6ad55', '#68d391', '#63b3ed', '#f687b3', '#b794f4', '#4fd1c5', '#fc8181', '#faf089'];
+const EQ_SLOPES = [6, 12, 18, 24, 36, 48];
+const EQ_CHANNELS = [['stereo', 'Stereo'], ['left', 'Left'], ['right', 'Right'], ['mid', 'Mid'], ['side', 'Side']];
+const hasGainType = t => t === 'peak' || t === 'lowshelf' || t === 'highshelf';
+const isCutType = t => t === 'highpass' || t === 'lowpass';
+const bandDefaults = b => Object.assign(b, {
+  slope: b.slope || 12, channel: b.channel || 'stereo', dynamic: !!b.dynamic,
+  thresholdDb: b.thresholdDb ?? -30, attackMs: b.attackMs ?? 10, releaseMs: b.releaseMs ?? 150, solo: !!b.solo,
+});
+
+/** Small icons for the band types (drawn as a tiny response curve). */
+function typeIcon(t) {
+  const paths = {
+    highpass: 'M2 14 C6 14 7 4 11 4 L22 4', lowpass: 'M2 4 L13 4 C17 4 18 14 22 14',
+    lowshelf: 'M2 4 L7 4 C10 4 12 10 15 10 L22 10', highshelf: 'M2 10 L9 10 C12 10 14 4 17 4 L22 4',
+    peak: 'M2 10 L7 10 C10 10 10 3 12 3 C14 3 14 10 17 10 L22 10', notch: 'M2 6 L10 6 L12 16 L14 6 L22 6',
+    bandpass: 'M2 15 C8 15 9 4 12 4 C15 4 16 15 22 15',
+  };
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 18'); svg.setAttribute('width', '24'); svg.setAttribute('height', '18');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', paths[t] || paths.peak); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '2');
+  svg.append(p);
+  return svg;
+}
+
+// --- The EQ's response, computed the same way the audio engine does it ---
+const FS = 48000;
+function biquadCoefs(type, freq, q, gainDb) {
+  freq = Math.min(Math.max(freq, 10), FS * 0.45); q = Math.min(Math.max(q, 0.1), 40);
+  const A = Math.pow(10, gainDb / 40), w0 = 2 * Math.PI * freq / FS, cos = Math.cos(w0), sin = Math.sin(w0);
+  const al = sin / (2 * q), s2 = 2 * Math.sqrt(A) * al;
+  let b0, b1, b2, a0, a1, a2;
+  switch (type) {
+    case 'lowshelf': b0 = A * ((A + 1) - (A - 1) * cos + s2); b1 = 2 * A * ((A - 1) - (A + 1) * cos); b2 = A * ((A + 1) - (A - 1) * cos - s2);
+      a0 = (A + 1) + (A - 1) * cos + s2; a1 = -2 * ((A - 1) + (A + 1) * cos); a2 = (A + 1) + (A - 1) * cos - s2; break;
+    case 'highshelf': b0 = A * ((A + 1) + (A - 1) * cos + s2); b1 = -2 * A * ((A - 1) + (A + 1) * cos); b2 = A * ((A + 1) + (A - 1) * cos - s2);
+      a0 = (A + 1) - (A - 1) * cos + s2; a1 = 2 * ((A - 1) - (A + 1) * cos); a2 = (A + 1) - (A - 1) * cos - s2; break;
+    case 'lowpass': b0 = (1 - cos) / 2; b1 = 1 - cos; b2 = b0; a0 = 1 + al; a1 = -2 * cos; a2 = 1 - al; break;
+    case 'highpass': b0 = (1 + cos) / 2; b1 = -(1 + cos); b2 = b0; a0 = 1 + al; a1 = -2 * cos; a2 = 1 - al; break;
+    case 'notch': b0 = 1; b1 = -2 * cos; b2 = 1; a0 = 1 + al; a1 = -2 * cos; a2 = 1 - al; break;
+    case 'bandpass': b0 = al; b1 = 0; b2 = -al; a0 = 1 + al; a1 = -2 * cos; a2 = 1 - al; break;
+    case 'lowpass1': case 'highpass1': { const k = Math.tan(w0 / 2);
+      if (type === 'lowpass1') { b0 = k; b1 = k; } else { b0 = 1; b1 = -1; } b2 = 0; a0 = k + 1; a1 = k - 1; a2 = 0; break; }
+    default: b0 = 1 + al * A; b1 = -2 * cos; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * cos; a2 = 1 - al / A;
+  }
+  return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
+}
+function biquadMag([b0, b1, b2, a1, a2], f) {
+  const w = 2 * Math.PI * f / FS, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+  const nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2), dr = 1 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+  return Math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
+}
+/** Same layout as the engine: steep cuts are chains of filters. */
+function bandSections(b, expert, gainDb = b.gainDb) {
+  if (!isCutType(b.type)) return [biquadCoefs(b.type, b.freq, b.q, gainDb)];
+  const order = Math.min(8, Math.max(1, (expert ? b.slope || 12 : 12) / 6)), out = [];
+  if (order % 2) out.push(['' + (b.type === 'highpass' ? 'highpass1' : 'lowpass1'), 0.707]);
+  const pairs = Math.floor(order / 2);
+  for (let k = 1; k <= pairs; k++) {
+    const ang = order % 2 === 0 ? (2 * k - 1) * Math.PI / (2 * order) : k * Math.PI / order;
+    out.push([b.type, 1 / (2 * Math.cos(ang))]);
+  }
+  if (pairs) out[out.length - 1][1] *= b.q / 0.7071;
+  return out.map(([t, q]) => biquadCoefs(t, b.freq, q, 0));
+}
+function bandDbAt(secs, f) { let m = 1; for (const c of secs) m *= biquadMag(c, f); return 20 * Math.log10(Math.max(m, 1e-9)); }
+
+/** Draws a small EQ curve (pedal / side panel). */
+function drawEqMini(canvas, eq) {
+  const g = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,255,255,.12)'; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+  const secs = eq.bands.filter(b => b.enabled).map(b => bandSections(b, eq.expert));
+  g.strokeStyle = '#f6e05e'; g.lineWidth = 1.5; g.beginPath();
+  for (let x = 0; x <= W; x += 2) {
+    const f = 20 * Math.pow(1000, x / W);
+    let db = (eq.expert ? eq.outputDb || 0 : 0);
+    for (const s of secs) db += bandDbAt(s, f);
+    const y = H / 2 - Math.max(-18, Math.min(18, db)) / 18 * (H / 2 - 3);
+    x ? g.lineTo(x, y) : g.moveTo(x, y);
+  }
+  g.stroke();
+}
+
+// --- The editor window ---
+let eqx = null; // { n, sel, range, before, after, gains, hover, drag }
+
+function openEqEditor(n, selIndex = 0) {
+  n.fx.eq.bands.forEach(bandDefaults);
+  n.fx.eq.expert = true;
+  closeEqEditor();
+  const box = el('div', { class: 'eqx' });
+  const canvas = el('canvas', { class: 'eqx-canvas' });
+  const readout = el('div', { class: 'eqx-readout' });
+  const panel = el('div', { class: 'eqx-panel' });
+  const outVal = el('span', { class: 'val' });
+  const outIn = el('input', { type: 'range', min: -24, max: 24, step: 0.5, value: n.fx.eq.outputDb || 0, title: 'Output volume (double-click for 0)',
+    oninput: e => { n.fx.eq.outputDb = +e.target.value; outVal.textContent = fmtDb(n.fx.eq.outputDb); save(); drawEqx(); },
+    ondblclick: e => { n.fx.eq.outputDb = 0; e.target.value = 0; outVal.textContent = fmtDb(0); save(); drawEqx(); } });
+  outVal.textContent = fmtDb(n.fx.eq.outputDb || 0);
+  const range = el('select', { class: 'small', title: 'How much of the gain range the graph shows', onchange: e => { eqx.range = +e.target.value; drawEqx(); } },
+    ...[6, 12, 18, 24, 30].map(r => el('option', { value: r, selected: r === 18 }, `±${r} dB`)));
+  box.append(
+    el('div', { class: 'eqx-head' },
+      el('b', {}, `🎚 ${n.name}`), el('span', { class: 'muted' }, 'Expert EQ'),
+      el('div', { class: 'grow' }),
+      el('label', { class: 'eqx-out' }, 'Output', outIn, outVal),
+      range,
+      el('button', { class: 'btn small', title: 'Back to the starting bands', onclick: () => {
+        if (!confirm('Reset this EQ to its starting bands?')) return;
+        n.fx.eq.bands = defaultBands().map(bandDefaults); n.fx.eq.outputDb = 0; outIn.value = 0; outVal.textContent = fmtDb(0);
+        eqx.sel = 0; save(); renderEqPanel(); drawEqx();
+      } }, 'Reset'),
+      el('button', { class: 'btn small accent', onclick: closeEqEditor }, 'Done')),
+    el('div', { class: 'eqx-body' }, canvas, readout, panel,
+      el('div', { class: 'eqx-hint' }, 'Double-click to add a band · drag a point to move it · scroll on a point to change its width (Q) · double-click a point for 0 dB · Delete removes the selected band · hold Shift for fine moves')));
+  document.body.append(box);
+  eqx = { n, sel: Math.min(selIndex, n.fx.eq.bands.length - 1), range: 18, before: null, after: null, gains: null, hover: null, drag: null, canvas, readout, panel, box };
+  const resize = () => {
+    const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+    drawEqx();
+  };
+  eqx.resize = resize;
+  window.addEventListener('resize', resize);
+  canvas.addEventListener('mousedown', eqxDown);
+  canvas.addEventListener('mousemove', eqxHover);
+  canvas.addEventListener('mouseleave', () => { if (eqx) { eqx.hover = null; readout.textContent = ''; drawEqx(); } });
+  canvas.addEventListener('dblclick', eqxDouble);
+  canvas.addEventListener('wheel', eqxWheel, { passive: false });
+  save();
+  renderEqPanel();
+  requestAnimationFrame(resize);
+  pollEqView();
+}
+
+function closeEqEditor() {
+  if (!eqx) return;
+  window.removeEventListener('resize', eqx.resize);
+  eqx.box.remove();
+  const id = eqx.n.id;
+  eqx = null;
+  refreshNode(id);
+  if (side && side.kind === 'fx' && side.id === id) renderSide();
+}
+
+async function pollEqView() {
+  if (!eqx) return;
+  const id = eqx.n.id;
+  try {
+    const v = await api(`/pedal/${id}/eq?bands=160`);
+    if (eqx && eqx.n.id === id && v.before) {
+      const smooth = (old, now) => !old ? now : now.map((d, i) => d > old[i] ? d : old[i] * 0.8 + d * 0.2);
+      eqx.before = smooth(eqx.before, v.before);
+      eqx.after = smooth(eqx.after, v.after);
+      eqx.gains = v.gains;
+      drawEqx();
+    }
+  } catch { /* engine not running: just the curve */ }
+  if (eqx) setTimeout(pollEqView, 70);
+}
+
+// coordinates
+const LO = Math.log(20), HI = Math.log(20000);
+const eqxDims = () => { const c = eqx.canvas, dpr = window.devicePixelRatio || 1; return { W: c.width / dpr, H: c.height / dpr, dpr }; };
+const fToX = (f, W) => (Math.log(f) - LO) / (HI - LO) * W;
+const xToF = (x, W) => Math.exp(LO + x / W * (HI - LO));
+const dbToY = (db, H) => H / 2 - db / eqx.range * (H / 2 - 24);
+const yToDb = (y, H) => (H / 2 - y) / (H / 2 - 24) * eqx.range;
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+function noteName(f) { const n = Math.round(12 * Math.log2(f / 440) + 69); return NOTES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1); }
+
+function pointOf(b, W, H) {
+  const y = hasGainType(b.type) ? dbToY(b.gainDb, H) : dbToY(0, H);
+  return { x: fToX(b.freq, W), y };
+}
+function hitBand(mx, my) {
+  const { W, H } = eqxDims(), bands = eqx.n.fx.eq.bands;
+  let best = -1, bd = 14 * 14;
+  bands.forEach((b, i) => { const p = pointOf(b, W, H), d = (p.x - mx) ** 2 + (p.y - my) ** 2; if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+const mousePos = e => { const r = eqx.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+function eqxDown(e) {
+  if (e.button !== 0) return;
+  const { x, y } = mousePos(e), i = hitBand(x, y), eq = eqx.n.fx.eq;
+  if (i < 0) { return; }
+  if (e.altKey) { removeEqBand(i); return; }
+  eqx.sel = i; renderEqPanel();
+  const b = eq.bands[i], { W, H } = eqxDims();
+  const start = { x, y, f: b.freq, g: b.gainDb };
+  const move = ev => {
+    const p = mousePos(ev), fine = ev.shiftKey ? 0.15 : 1;
+    const nx = fToX(start.f, W) + (p.x - start.x) * fine;
+    b.freq = Math.round(Math.min(20000, Math.max(20, xToF(nx, W))) * 10) / 10;
+    if (hasGainType(b.type)) {
+      const ny = dbToY(start.g, H) + (p.y - start.y) * fine;
+      b.gainDb = Math.round(Math.min(30, Math.max(-30, yToDb(ny, H))) * 10) / 10;
+    }
+    save(); syncEqPanel(); drawEqx(); showReadout(p.x, p.y);
+  };
+  const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+}
+function eqxHover(e) { const p = mousePos(e); eqx.hover = p; showReadout(p.x, p.y); drawEqx(); }
+function showReadout(x, y) {
+  const { W, H } = eqxDims(), f = xToF(x, W);
+  eqx.readout.textContent = `${f >= 1000 ? (f / 1000).toFixed(2) + ' kHz' : Math.round(f) + ' Hz'}   ${fmtDb(yToDb(y, H))}   ${noteName(f)}`;
+}
+function eqxDouble(e) {
+  const { x, y } = mousePos(e), i = hitBand(x, y), eq = eqx.n.fx.eq;
+  if (i >= 0) { if (hasGainType(eq.bands[i].type)) { eq.bands[i].gainDb = 0; save(); syncEqPanel(); drawEqx(); } return; }
+  if (eq.bands.length >= 24) { toast('24 bands is the most an EQ can have.'); return; }
+  const { W, H } = eqxDims();
+  const g = Math.round(Math.min(eqx.range, Math.max(-eqx.range, yToDb(y, H))) * 10) / 10;
+  eq.bands.push(bandDefaults({ type: 'peak', freq: Math.round(xToF(x, W)), gainDb: g, q: 1, enabled: true }));
+  eqx.sel = eq.bands.length - 1;
+  save(); renderEqPanel(); drawEqx();
+}
+function eqxWheel(e) {
+  const { x, y } = mousePos(e);
+  let i = hitBand(x, y);
+  if (i < 0) i = eqx.sel;
+  const b = eqx.n.fx.eq.bands[i];
+  if (!b) return;
+  e.preventDefault();
+  eqx.sel = i;
+  b.q = Math.round(Math.min(30, Math.max(0.1, b.q * Math.exp(-e.deltaY * (e.shiftKey ? 0.0004 : 0.002)))) * 100) / 100;
+  save(); renderEqPanel(); drawEqx();
+}
+function removeEqBand(i) {
+  const eq = eqx.n.fx.eq;
+  eq.bands.splice(i, 1);
+  eqx.sel = Math.min(eqx.sel, eq.bands.length - 1);
+  save(); renderEqPanel(); drawEqx();
+}
+
+function drawEqx() {
+  if (!eqx || !eqx.canvas.width) return;
+  const { W, H, dpr } = eqxDims(), g = eqx.canvas.getContext('2d'), eq = eqx.n.fx.eq;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  // grid
+  g.font = '11px system-ui, sans-serif'; g.textBaseline = 'top';
+  for (const f of [20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 20000]) {
+    const x = Math.round(fToX(f, W)) + 0.5, major = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].includes(f);
+    g.strokeStyle = major ? 'rgba(255,255,255,.10)' : 'rgba(255,255,255,.04)';
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+    if (major && f < 20000) { g.fillStyle = 'rgba(255,255,255,.35)'; g.fillText(f >= 1000 ? f / 1000 + 'k' : f, x + 3, H - 16); }
+  }
+  const step = eqx.range <= 6 ? 2 : eqx.range <= 12 ? 3 : 6;
+  for (let d = -eqx.range; d <= eqx.range; d += step) {
+    const y = Math.round(dbToY(d, H)) + 0.5;
+    g.strokeStyle = d === 0 ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.06)';
+    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillText((d > 0 ? '+' : '') + d + (d === 0 ? ' dB' : ''), 4, y + 2);
+  }
+  // spectrum: before (faint) and after (filled)
+  const spec = (arr, fill, stroke) => {
+    if (!arr) return;
+    const n = arr.length, sy = d => H - Math.max(0, Math.min(1, (d + 96) / 96)) * (H - 10);
+    g.beginPath(); g.moveTo(0, H);
+    arr.forEach((d, i) => { const f = Math.exp(Math.log(20) + (Math.log(20000) - Math.log(20)) * (i + 0.5) / n); g.lineTo(fToX(f, W), sy(d)); });
+    g.lineTo(W, H); g.closePath();
+    g.fillStyle = fill; g.fill();
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); }
+  };
+  spec(eqx.before, 'rgba(129,230,217,.10)', null);
+  spec(eqx.after, 'rgba(56,178,172,.28)', 'rgba(129,230,217,.45)');
+
+  // band curves
+  const pts = Math.ceil(W / 2);
+  const freqs = Array.from({ length: pts + 1 }, (_, i) => xToF(i * 2, W));
+  const live = eqx.gains;
+  const curves = eq.bands.map((b, i) => {
+    if (!b.enabled) return null;
+    const gain = b.dynamic && live && live[i] !== undefined ? live[i] : b.gainDb;
+    const secs = bandSections(b, true, hasGainType(b.type) ? (b.dynamic ? gain : b.gainDb) : 0);
+    return freqs.map(f => bandDbAt(secs, f));
+  });
+  const sel = eqx.sel;
+  curves.forEach((c, i) => {
+    if (!c) return;
+    const col = EQ_COLORS[i % EQ_COLORS.length];
+    g.beginPath(); g.moveTo(0, dbToY(0, H));
+    c.forEach((d, k) => g.lineTo(k * 2, dbToY(Math.max(-60, d), H)));
+    g.lineTo(W, dbToY(0, H)); g.closePath();
+    g.fillStyle = col + (i === sel ? '40' : '14'); g.fill();
+    if (i === sel) { g.strokeStyle = col + 'aa'; g.lineWidth = 1; g.stroke(); }
+  });
+  // total
+  const out = eq.outputDb || 0;
+  g.beginPath();
+  freqs.forEach((f, k) => {
+    let d = out;
+    curves.forEach(c => { if (c) d += c[k]; });
+    const y = dbToY(Math.max(-eqx.range * 1.5, Math.min(eqx.range * 1.5, d)), H);
+    k ? g.lineTo(k * 2, y) : g.moveTo(0, y);
+  });
+  g.strokeStyle = '#f6e05e'; g.lineWidth = 2.2; g.stroke();
+  // points
+  eq.bands.forEach((b, i) => {
+    const p = pointOf(b, W, H), col = EQ_COLORS[i % EQ_COLORS.length];
+    if (b.dynamic && hasGainType(b.type)) { // dynamic: where it goes when loud, and where it is now
+      const ty = dbToY(b.gainDb, H), y0 = dbToY(0, H);
+      g.setLineDash([3, 3]); g.strokeStyle = col; g.beginPath(); g.moveTo(p.x, y0); g.lineTo(p.x, ty); g.stroke(); g.setLineDash([]);
+      if (live && live[i] !== undefined) { g.fillStyle = col; g.beginPath(); g.arc(p.x, dbToY(live[i], H), 3, 0, 7); g.fill(); }
+    }
+    g.beginPath(); g.arc(p.x, p.y, i === sel ? 8 : 6.5, 0, Math.PI * 2);
+    if (b.enabled) { g.fillStyle = col; g.fill(); } else { g.fillStyle = '#1a202c'; g.fill(); }
+    g.lineWidth = 2; g.strokeStyle = i === sel ? '#fff' : col; g.stroke();
+    g.fillStyle = b.enabled ? '#111' : col; g.font = 'bold 9px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(i + 1, p.x, p.y + 0.5);
+    g.textAlign = 'left'; g.textBaseline = 'top';
+    if (b.solo) { g.fillStyle = col; g.font = '11px system-ui'; g.fillText('🎧', p.x - 6, p.y - 24); }
+  });
+  // hover cross
+  if (eqx.hover && !eqx.drag) {
+    g.strokeStyle = 'rgba(255,255,255,.18)'; g.setLineDash([2, 4]);
+    g.beginPath(); g.moveTo(eqx.hover.x + 0.5, 0); g.lineTo(eqx.hover.x + 0.5, H); g.stroke(); g.setLineDash([]);
+  }
+}
+
+/** The settings box for the selected band. */
+function renderEqPanel() {
+  if (!eqx) return;
+  const p = eqx.panel, eq = eqx.n.fx.eq;
+  p.innerHTML = '';
+  const b = eq.bands[eqx.sel];
+  if (!b) { p.append(el('div', { class: 'muted' }, 'No bands. Double-click the graph to add one.')); return; }
+  bandDefaults(b);
+  const col = EQ_COLORS[eqx.sel % EQ_COLORS.length];
+  const redraw = () => { save(); drawEqx(); };
+  const num = (key, min, max, step, fmtv, enabled = true) => {
+    const inp = el('input', { type: 'number', min, max, step, value: +(+b[key]).toFixed(2), disabled: !enabled, 'data-key': key,
+      onchange: e => { b[key] = Math.min(max, Math.max(min, +e.target.value || 0)); e.target.value = b[key]; redraw(); } });
+    return inp;
+  };
+  const seg = (items, cur, set, disabled) => el('div', { class: `seg ${disabled ? 'disabled' : ''}` }, ...items.map(([v, label]) =>
+    el('button', { class: v === cur ? 'on' : '', disabled: !!disabled, onclick: () => { set(v); redraw(); renderEqPanel(); } }, label)));
+  p.append(
+    el('div', { class: 'eqx-prow top' },
+      el('span', { class: 'dot', style: `background:${col}` }, eqx.sel + 1),
+      el('div', { class: 'types' }, ...EQ_TYPES.map(([t, name]) => {
+        const btn = el('button', { class: b.type === t ? 'on' : '', title: name, onclick: () => {
+          b.type = t; if (t === 'notch') b.q = Math.max(b.q, 4); redraw(); renderEqPanel(); } });
+        btn.append(typeIcon(t));
+        return btn;
+      })),
+      el('div', { class: 'grow' }),
+      el('button', { class: `icon-btn ${b.enabled ? 'on' : ''}`, title: b.enabled ? 'Band on (click to turn off)' : 'Band off', onclick: () => { b.enabled = !b.enabled; redraw(); renderEqPanel(); } }, '⏻'),
+      el('button', { class: `icon-btn ${b.solo ? 'on' : ''}`, title: 'Solo: hear only this band\'s frequencies', onclick: () => {
+        const was = b.solo; eq.bands.forEach(x => x.solo = false); b.solo = !was; redraw(); renderEqPanel(); } }, '🎧'),
+      el('button', { class: 'icon-btn', title: 'Remove this band', onclick: () => removeEqBand(eqx.sel) }, '🗑')),
+    el('div', { class: 'eqx-grid' },
+      el('label', {}, 'Gain'), el('span', {}, num('gainDb', -30, 30, 0.1, fmtDb, hasGainType(b.type)), ' dB'),
+      el('label', {}, 'Frequency'), el('span', {}, num('freq', 20, 20000, 1), ' Hz ', el('span', { class: 'muted note-name' }, noteName(b.freq))),
+      el('label', {}, 'Q (width)'), el('span', {}, num('q', 0.1, 30, 0.05)),
+      el('label', {}, 'Slope'), seg(EQ_SLOPES.map(s => [s, String(s)]), b.slope, v => b.slope = v, !isCutType(b.type)),
+      el('label', {}, 'Dynamic'), seg([[false, 'Off'], [true, 'On']], b.dynamic, v => b.dynamic = v, !hasGainType(b.type)),
+      ...(b.dynamic && hasGainType(b.type) ? [
+        el('label', {}, 'Threshold'), el('span', {}, num('thresholdDb', -80, 0, 1), ' dB'),
+        el('label', {}, 'Attack / Release'), el('span', {}, num('attackMs', 0.5, 500, 0.5), ' ', num('releaseMs', 5, 3000, 5), ' ms'),
+      ] : []),
+      el('label', {}, 'Channel'), seg(EQ_CHANNELS, b.channel, v => b.channel = v)),
+    el('div', { class: 'eqx-note muted' }, b.dynamic && hasGainType(b.type)
+      ? 'Dynamic: this band stays flat until this range gets louder than the threshold, then moves toward its gain (all the way once 10 dB over).'
+      : b.channel === 'mid' ? 'Mid: changes only what\'s the same in both ears (voice, centered sounds).'
+      : b.channel === 'side' ? 'Side: changes only what\'s different between the ears (stereo width).'
+      : isCutType(b.type) ? `Removes ${b.type === 'highpass' ? 'everything below' : 'everything above'} ${fmtHz(b.freq)}. Steeper slope = sharper cut.`
+      : b.type === 'notch' ? 'Notch: cuts out a narrow frequency completely (hum, whistle, ringing).'
+      : b.type === 'bandpass' ? 'Band pass: keeps only the frequencies around this point.' : ''));
+}
+/** Update the number boxes while dragging, without rebuilding the panel. */
+function syncEqPanel() {
+  if (!eqx) return;
+  const b = eqx.n.fx.eq.bands[eqx.sel];
+  if (!b) return;
+  for (const inp of eqx.panel.querySelectorAll('input[data-key]')) if (document.activeElement !== inp) inp.value = +(+b[inp.dataset.key]).toFixed(2);
+  const nn = eqx.panel.querySelector('.note-name');
+  if (nn) nn.textContent = noteName(b.freq);
+}
+
+document.addEventListener('keydown', e => {
+  if (!eqx) return;
+  const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  if (e.key === 'Escape') { e.stopImmediatePropagation(); closeEqEditor(); return; }
+  if (typing) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && eqx.n.fx.eq.bands[eqx.sel]) { e.preventDefault(); e.stopImmediatePropagation(); removeEqBand(eqx.sel); }
+}, true);
+
+// --- Side panel pieces ---
+
+/** Expert parts of the EQ section in the side panel. */
+function eqExpertSide(n) {
+  const eq = n.fx.eq;
+  const mini = el('canvas', { class: 'eq-mini-canvas', width: 300, height: 90, title: 'Open the EQ editor', onclick: () => openEqEditor(n) });
+  requestAnimationFrame(() => drawEqMini(mini, eq));
+  const list = el('div', { class: 'eqx-list' });
+  eq.bands.forEach((b, i) => {
+    bandDefaults(b);
+    list.append(el('button', { class: `eqx-li ${b.enabled ? '' : 'off'}`, onclick: () => openEqEditor(n, i) },
+      el('span', { class: 'dot', style: `background:${EQ_COLORS[i % EQ_COLORS.length]}` }, i + 1),
+      el('span', { class: 'grow' }, (EQ_TYPES.find(t => t[0] === b.type) || [, b.type])[1] + (isCutType(b.type) ? ` ${b.slope} dB/oct` : '')),
+      el('span', {}, fmtHz(b.freq)),
+      el('span', { class: 'val' }, hasGainType(b.type) ? fmtDb(b.gainDb) : ''),
+      b.dynamic ? el('span', { class: 'tag' }, 'dyn') : '', b.channel !== 'stereo' ? el('span', { class: 'tag' }, b.channel) : ''));
+  });
+  return [
+    el('button', { class: 'btn accent', style: 'width:100%', onclick: () => openEqEditor(n) }, '⤢ Open EQ editor'),
+    mini,
+    slider('Output', eq, 'outputDb', -24, 24, 0.5, fmtDb, () => drawEqMini(mini, eq)),
+    list,
+  ];
+}
+
+function compExpertSide(n) {
+  const c = n.fx.compressor;
+  const cv = el('canvas', { class: 'xgraph', width: 300, height: 220, 'data-xgraph': n.id });
+  requestAnimationFrame(() => drawCompGraph(cv, c, null));
+  return [
+    cv,
+    slider('Knee', c, 'kneeDb', 0, 24, 0.5, v => v <= 0 ? 'hard' : fmtDb(v)),
+    el('div', { class: 'field' }, el('label', {}, 'Detection'),
+      el('select', { onchange: e => { c.detection = e.target.value; save(); } },
+        el('option', { value: 'peak', selected: c.detection !== 'rms', title: 'Reacts to every spike' }, 'Peak (fast)'),
+        el('option', { value: 'rms', selected: c.detection === 'rms', title: 'Follows average loudness' }, 'RMS (smooth)')), el('span')),
+    slider('Ignore bass below', c, 'sidechainLowCutHz', 0, 500, 5, v => v <= 0 ? 'off' : fmtHz(v)),
+    slider('Lookahead', c, 'lookaheadMs', 0, 10, 0.1, v => v <= 0 ? 'off' : fmtMs(v)),
+    slider('Mix (parallel)', c, 'mix', 0, 1, 0.01, fmtPct),
+    check('Auto makeup (brings the level back up for you)', c, 'autoMakeup'),
+    el('div', { class: 'note' }, 'Graph: input level (left→right) against output level. The dot is your sound right now; the red bar is how much it\'s being turned down.'),
+  ];
+}
+
+function gateExpertSide(n) {
+  const g = n.fx.gate;
+  const cv = el('canvas', { class: 'xgraph', width: 300, height: 120, 'data-xgraph': n.id });
+  requestAnimationFrame(() => drawGateGraph(cv, g, null));
+  return [
+    cv,
+    slider('Hysteresis', g, 'hysteresisDb', 0, 20, 0.5, fmtDb),
+    slider('Listen above', g, 'sidechainLowCutHz', 0, 1000, 10, v => v <= 0 ? 'off' : fmtHz(v)),
+    slider('Listen below', g, 'sidechainHighCutHz', 0, 16000, 100, v => v <= 0 ? 'off' : fmtHz(v)),
+    slider('Lookahead', g, 'lookaheadMs', 0, 10, 0.1, v => v <= 0 ? 'off' : fmtMs(v)),
+    el('div', { class: 'note' }, 'Opens at the threshold, closes once it drops below the second line (threshold minus hysteresis). "Listen above/below" stop rumble or hiss from opening it. Lookahead opens a few ms early so the start of words isn\'t cut.'),
+  ];
+}
+
+function drawCompGraph(cv, c, m) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, pad = 26, gw = W - pad - 30, gh = H - pad - 8;
+  const x = db => pad + (db + 60) / 60 * gw, y = db => 8 + gh - (Math.max(-60, Math.min(12, db)) + 60) / 72 * gh;
+  const makeup = (c.makeupDb || 0) + (c.autoMakeup ? -c.thresholdDb * (1 - 1 / Math.max(1, c.ratio)) / 2 : 0);
+  const gr = d => { const s = 1 - 1 / Math.max(1, c.ratio), o = d - c.thresholdDb, k = c.kneeDb || 0;
+    if (k <= 0) return o > 0 ? o * s : 0; if (2 * o < -k) return 0; if (2 * o > k) return o * s; const t = o + k / 2; return s * t * t / (2 * k); };
+  g.clearRect(0, 0, W, H);
+  g.font = '10px system-ui'; g.fillStyle = 'rgba(255,255,255,.35)';
+  for (let d = -60; d <= 0; d += 12) {
+    g.strokeStyle = 'rgba(255,255,255,.06)';
+    g.beginPath(); g.moveTo(x(d), 8); g.lineTo(x(d), 8 + gh); g.stroke();
+    g.beginPath(); g.moveTo(pad, y(d)); g.lineTo(pad + gw, y(d)); g.stroke();
+    g.fillText(d, x(d) - 6, H - 12); g.fillText(d, 2, y(d) - 5);
+  }
+  g.strokeStyle = 'rgba(255,255,255,.18)'; g.setLineDash([3, 3]);
+  g.beginPath(); g.moveTo(x(-60), y(-60)); g.lineTo(x(0), y(0)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = 'rgba(246,173,85,.5)'; g.beginPath(); g.moveTo(x(c.thresholdDb), 8); g.lineTo(x(c.thresholdDb), 8 + gh); g.stroke();
+  g.strokeStyle = '#f6e05e'; g.lineWidth = 2; g.beginPath();
+  for (let d = -60; d <= 0; d += 0.5) { const o = d - gr(d) + makeup; d === -60 ? g.moveTo(x(d), y(o)) : g.lineTo(x(d), y(o)); }
+  g.stroke(); g.lineWidth = 1;
+  // gain reduction bar
+  const bx = W - 22, grDb = m ? Math.min(30, Math.max(0, m.grDb)) : 0;
+  g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(bx, 8, 12, gh);
+  g.fillStyle = '#fc8181'; g.fillRect(bx, 8, 12, grDb / 30 * gh);
+  g.fillStyle = 'rgba(255,255,255,.6)'; g.fillText('GR', bx - 1, H - 12);
+  if (m && m.inDb > -60) {
+    const d = Math.min(0, m.inDb), o = d - gr(d) + makeup;
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(x(d), y(o), 4, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(`−${grDb.toFixed(1)} dB`, pad + 6, 12);
+  }
+}
+
+function drawGateGraph(cv, gc, m) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, pad = 10, bw = W - 2 * pad;
+  const x = db => pad + (Math.max(-80, Math.min(0, db)) + 80) / 80 * bw;
+  g.clearRect(0, 0, W, H);
+  const open = m ? m.open : false;
+  g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(pad, 40, bw, 26);
+  if (m) { g.fillStyle = open ? '#68d391' : '#718096'; g.fillRect(pad, 40, x(m.inDb) - pad, 26); }
+  const thr = gc.thresholdDb, close = thr - (gc.hysteresisDb ?? 4);
+  g.strokeStyle = '#f6e05e'; g.lineWidth = 2; g.beginPath(); g.moveTo(x(thr), 30); g.lineTo(x(thr), 76); g.stroke();
+  g.strokeStyle = 'rgba(246,224,94,.5)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x(close), 34); g.lineTo(x(close), 72); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
+  g.font = '10px system-ui'; g.fillStyle = 'rgba(255,255,255,.4)';
+  for (let d = -80; d <= 0; d += 20) g.fillText(d, x(d) - 6, 84);
+  g.fillStyle = '#f6e05e'; g.fillText('open', x(thr) - 10, 18);
+  g.fillStyle = 'rgba(246,224,94,.6)'; g.fillText('close', x(close) - 12, 100);
+  g.font = 'bold 12px system-ui'; g.fillStyle = open ? '#68d391' : '#a0aec0';
+  g.fillText(m ? (open ? 'OPEN' : 'CLOSED') : '', W - 62, 18);
+}
+
+/** Live graphs in the side panel for the expert compressor/gate. */
+async function pollExpertMeters() {
+  try {
+    const cv = side && side.kind === 'fx' ? document.querySelector(`canvas[data-xgraph="${side.id}"]`) : null;
+    const n = cv && nodeById(side.id);
+    if (n) {
+      const m = await api(`/pedal/${n.id}/meter`);
+      const has = m && m.inDb !== undefined ? m : null;
+      if (n.type === 'compressor') drawCompGraph(cv, n.fx.compressor, has);
+      else if (n.type === 'gate') drawGateGraph(cv, n.fx.gate, has);
+    }
+  } catch { }
+  setTimeout(pollExpertMeters, 80);
+}
+
+/** Turning expert mode off keeps the expert settings but ignores them; say which. */
+function expertToggle(n, cfg, label) {
+  return el('label', { class: 'check expert-toggle' },
+    el('input', { type: 'checkbox', checked: !!cfg.expert, onchange: e => {
+      cfg.expert = e.target.checked;
+      if (cfg.expert && cfg.bands) cfg.bands.forEach(bandDefaults);
+      save(); renderSide(); refreshNode(n.id);
+      if (!cfg.expert) toast(`${label}: expert settings are kept but not used until you switch expert mode back on.`);
+    } }),
+    el('b', {}, 'Expert mode'), el('span', { class: 'muted' }, ' — more control'));
+}
+
 // ---------- Start ----------
 
 async function init() {
@@ -2082,6 +2638,7 @@ async function init() {
   setInterval(async () => { if (await loadDevices()) renderNodes(); }, 8000);
   pollMeters();
   pollSpectrum();
+  pollExpertMeters();
 }
 
 init().catch(e => {
