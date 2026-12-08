@@ -7,7 +7,9 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
 ## Features
 
 - **Node graph routing**: drag wires from sources to destinations. One source can go to many outputs, and many sources can mix into one.
+- **Setup wizard**: the first time you open SoundSocket it asks for your mic and headphones, and whether you want Discord, mic clean-up, a soundboard and to hear yourself, then builds the board. Run it again from Settings → Share & setup.
 - **Sources**: microphones and line-ins, **speaker capture** (everything playing on an output), **app audio** (just one app), and a **💬 Discord** source for your friends' voices.
+- **🎹 Soundboard**: add sound files (MP3, WAV, OGG…, up to about 2½ minutes each) and play them with pads or hotkeys. Wire it into the virtual mic so Discord hears it, and into your headphones so you do too.
 - **🔌 Virtual mic** (shows as **"CABLE Input (VB-Audio Virtual Cable)"** when VB-Cable is installed): Discord or any app hears SoundSocket as a mic.
   - Windows: uses **VB-Cable**, which SoundSocket installs for you. Discord picks **"CABLE Output"** as its mic. Backup option: the SoundSocket mic plug-in (switch it on in Settings).
   - Linux: Discord picks **"SoundSocket Discord Mic"**.
@@ -28,16 +30,22 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
   - 🔥 **Distortion**: overdrive, fuzz, bitcrusher and radio/walkie-talkie.
   - 🎚 **Gain / Mixer**: a volume knob; wire several sources in to mix them.
   - 📊 **Spectrum analyzer**: a live picture of your sound's frequencies.
-  - 🔀 **Switch**: one hotkey press cuts the audio, the next brings it back (fades, so no clicks).
+  - 🔀 **Switch**: one hotkey press cuts the audio, the next brings it back (fades, so no clicks). Or set it to **push-to-talk** (silent until you hold the key) or **push-to-mute** (live until you hold the key).
   - 🎛 **Slider**: a 0–100% fader with hotkeys for up, down and silent/back.
 - **Big canvas**: drag the background to move around, scroll to zoom, ⤢ to fit everything.
 - **🖌 Paint**: color pedals and wires with a brush (bottom left of the canvas), and erase back to normal.
 - **📝 Notes**: sticky notes for writing on the canvas. They don't affect the audio.
+- **▭ Group boxes**: a labelled, colorable box behind your pedals. Drag its title to move it and everything inside; drag its corner to resize.
+- **Scenes**: save every volume, mute, bypass, Switch and Slider as a scene (Gaming, Streaming, Quiet…) and switch between them from the top bar or with a hotkey.
+- **Undo / redo**: ↶ ↷ in the top bar, or Ctrl+Z / Ctrl+Y.
+- **🔇 Mute all**: one button (or hotkey) silences every output. Recorders keep recording.
+- **Share setups**: Settings → Share & setup exports your board to a `.soundsocket` file and imports a friend's. Devices are matched by name. Soundboard sound files aren't included.
+- **Tray icon** (Windows): SoundSocket sits next to the clock. Double-click to open; right-click for Mute all, Restart engine and Quit.
 - **Snapping** (Settings → Canvas): pedals snap to the grid when you drag them.
 - **Recorder**: add a Recorder node, wire things into it, press Record. Saves `.wav` files.
 - **Audio monitoring** (optional): hear any source in your headphones with one button.
 - **Restart audio engine** button and hotkey. The engine also restarts by itself when a device is unplugged or plugged back in.
-- **Hotkeys** for record, restart engine, mute/unmute a node or wire, pedal on/bypass, and monitor on/off. On Windows they work everywhere, even in games.
+- **Hotkeys** for record, restart engine, mute/unmute a node or wire, pedal on/bypass, monitor on/off, push-to-talk, scenes, soundboard sounds and mute all. On Windows they work everywhere, even in games.
 - **Start with your computer** (optional), quietly in the background.
 - **Custom virtual devices** (Linux): make new "SoundSocket" outputs and mics that other apps (Discord, OBS…) can pick.
 - **One-press updates** from inside the app.

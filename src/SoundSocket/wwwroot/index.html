@@ -11,7 +11,13 @@
   <header class="topbar">
     <div class="brand"><img src="icon.svg" alt=""> SoundSocket <span id="version" class="muted"></span></div>
     <div id="engine-pill" class="pill">Starting…</div>
+    <div class="undo-ctl">
+      <button id="btn-undo" class="btn icon" title="Undo (Ctrl+Z)" disabled>↶</button>
+      <button id="btn-redo" class="btn icon" title="Redo (Ctrl+Y)" disabled>↷</button>
+    </div>
+    <div id="scenes" class="scenes"></div>
     <div class="spacer"></div>
+    <button id="btn-muteall" class="btn" title="Mute every output at once (recorders keep recording)">🔇 Mute all</button>
     <button id="btn-update" class="btn accent hidden" title="Install the new version">Update</button>
     <button id="btn-record" class="btn" title="Start/stop all Recorder nodes"><span class="dot"></span> Record</button>
     <button id="btn-restart" class="btn" title="Restart the audio engine">⟳ Restart engine</button>
@@ -28,6 +34,7 @@
       <button class="add" data-type="loopback"><b>🔊 Speaker capture</b><small>Everything playing on an output</small></button>
       <button class="add" data-type="app" id="add-app"><b>🪟 App audio</b><small>Just one app's sound</small></button>
       <button class="add" data-type="discord" id="add-discord"><b>💬 Discord</b><small>Friends' voices from Discord</small></button>
+      <button class="add" data-type="soundboard"><b>🎹 Soundboard</b><small>Play sound clips with buttons or hotkeys</small></button>
       <div class="group-label">Effect pedals</div>
       <button class="add fx" data-type="gate"><b>🚪 Noise gate</b><small>Cuts background noise</small></button>
       <button class="add fx" data-type="eq"><b>🎚 Equalizer</b><small>Shape the tone (6 bands)</small></button>
@@ -53,6 +60,7 @@
       <button class="add" data-type="micsend" id="add-micsend"><b>🔌 Virtual mic</b><small>Discord (or any app) hears this as a mic</small></button>
       <div class="group-label">Tools</div>
       <button class="add" data-type="note"><b>📝 Note</b><small>A sticky note for writing on the canvas</small></button>
+      <button class="add" data-type="group"><b>▭ Group box</b><small>A labelled box; drag its title to move everything inside</small></button>
       <div class="help">
         Click a button to add it, or drag it onto the canvas.<br>
         Drag from a <span class="port-demo out"></span> dot to a <span class="port-demo in"></span> dot to connect.
@@ -65,6 +73,7 @@
 
     <section id="canvas" class="canvas">
       <div id="world">
+        <div id="groups"></div>
         <svg id="wires" class="wires"></svg>
         <div id="nodes"></div>
       </div>
@@ -86,6 +95,7 @@
     </aside>
   </main>
 
+  <div id="modal" class="modal hidden"></div>
   <div id="toast" class="toast hidden"></div>
   <div id="notices" class="notices"></div>
   <script src="app.js"></script>

@@ -613,3 +613,90 @@ public class MiscTests
         finally { File.Delete(path); }
     }
 }
+
+[TestClass]
+public class BigUpdateTests
+{
+    private static byte[] Wav(short[] interleaved, int channels, int rate = 48000)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        int dataLen = interleaved.Length * 2;
+        w.Write("RIFF"u8.ToArray()); w.Write(36 + dataLen); w.Write("WAVE"u8.ToArray());
+        w.Write("fmt "u8.ToArray()); w.Write(16); w.Write((short)1); w.Write((short)channels);
+        w.Write(rate); w.Write(rate * channels * 2); w.Write((short)(channels * 2)); w.Write((short)16);
+        w.Write("data"u8.ToArray()); w.Write(dataLen);
+        foreach (var v in interleaved) w.Write(v);
+        w.Flush();
+        return ms.ToArray();
+    }
+
+    [TestMethod]
+    public void ScenesPutSettingsBack()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "sw", Type = NodeTypes.Switch });
+        s.Graph.Links.Add(new LinkConfig { Id = "w", From = "mic", To = "speakers", GainDb = -3 });
+        SettingsStore.Normalize(s);
+        var mic = s.Graph.Nodes.First(n => n.Id == "mic");
+        mic.GainDb = -6;
+        var scene = SceneConfig.Capture("Gaming", s.Graph);
+
+        mic.GainDb = 0; mic.Muted = true;
+        s.Graph.Nodes.First(n => n.Id == "sw").Fx.Switch.On = false;
+        s.Graph.Links[0].GainDb = 0; s.Graph.Links[0].Muted = true;
+        s.Graph.Nodes.Add(new NodeConfig { Id = "later", Type = NodeTypes.Gain, GainDb = 5 });
+
+        scene.ApplyTo(s.Graph);
+        Assert.AreEqual(-6, mic.GainDb);
+        Assert.IsFalse(mic.Muted);
+        Assert.IsTrue(s.Graph.Nodes.First(n => n.Id == "sw").Fx.Switch.On);
+        Assert.AreEqual(-3, s.Graph.Links[0].GainDb);
+        Assert.IsFalse(s.Graph.Links[0].Muted);
+        Assert.AreEqual(5, s.Graph.Nodes.First(n => n.Id == "later").GainDb); // added after the scene: untouched
+    }
+
+    [TestMethod]
+    public void SoundFilesDecode()
+    {
+        var mono = SoundStore.Decode(Wav([16384, -16384, 0], 1));
+        CollectionAssert.AreEqual(new[] { 0.5f, 0.5f, -0.5f, -0.5f, 0f, 0f }, mono);
+        var stereo = SoundStore.Decode(Wav([16384, 0, 0, -16384], 2));
+        CollectionAssert.AreEqual(new[] { 0.5f, 0f, 0f, -0.5f }, stereo);
+        Assert.ThrowsException<InvalidOperationException>(() => SoundStore.Decode(Wav([1, 2], 1, 44100)));
+        Assert.ThrowsException<InvalidOperationException>(() => SoundStore.Decode([1, 2, 3]));
+    }
+
+    [TestMethod]
+    public void GroupBoxesAreDecorations()
+    {
+        var a = new AppSettings();
+        var b = SettingsStore.Clone(a);
+        b.Graph.Nodes.Add(new NodeConfig { Id = "g", Type = NodeTypes.Group, Width = 400, Height = 200 });
+        Assert.AreEqual(AudioEngine.Topology(a), AudioEngine.Topology(b));
+        b.Graph.Links.Add(new LinkConfig { From = "mic", To = "g" });
+        SettingsStore.Normalize(b);
+        Assert.AreEqual(0, b.Graph.Links.Count);
+    }
+
+    [TestMethod]
+    public void SoundboardIsASource()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "sb", Type = NodeTypes.Soundboard });
+        s.Graph.Links.Add(new LinkConfig { From = "sb", To = "speakers" });
+        s.Graph.Links.Add(new LinkConfig { From = "mic", To = "sb" }); // nothing goes into a soundboard
+        SettingsStore.Normalize(s);
+        Assert.IsNotNull(s.Graph.Nodes.First(n => n.Id == "sb").Clips);
+        Assert.AreEqual(1, s.Graph.Links.Count);
+        Assert.AreEqual("sb", s.Graph.Links[0].From);
+    }
+
+    [TestMethod]
+    public void PushToTalkKeysAreHeld()
+    {
+        Assert.IsTrue(HotkeyServiceFactory.IsHold(new HotkeyBinding { Action = HotkeyActions.PushToTalk }));
+        Assert.IsTrue(HotkeyServiceFactory.IsHold(new HotkeyBinding { Action = HotkeyActions.PushToMute }));
+        Assert.IsFalse(HotkeyServiceFactory.IsHold(new HotkeyBinding { Action = HotkeyActions.ToggleSwitch }));
+    }
+}

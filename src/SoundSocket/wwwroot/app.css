@@ -246,3 +246,51 @@ body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
 .side-label { font-size: 11px; color: #e8a5c4; margin-top: -2px; }
 .node select.small { padding: 2px 4px; font-size: 12px; }
 .check.small { font-size: 12px; margin: 0; }
+
+/* Undo / scenes / mute all (top bar) */
+.undo-ctl { display: flex; gap: 2px; }
+.btn.icon { padding: 4px 9px; font-size: 16px; }
+.btn:disabled { opacity: .35; cursor: default; }
+.scenes { display: flex; gap: 4px; align-items: center; overflow-x: auto; max-width: 46vw; scrollbar-width: thin; }
+.scene { background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; padding: 3px 11px; cursor: pointer;
+  font-size: 12px; white-space: nowrap; }
+.scene:hover { border-color: var(--accent); }
+.scene.on { background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; }
+.scene.add { color: var(--muted); border-style: dashed; }
+#btn-muteall.on { background: var(--danger); color: #1a0b0b; border-color: var(--danger); font-weight: 600; }
+
+/* Group boxes: behind the pedals and wires */
+#groups { position: absolute; left: 0; top: 0; width: 8000px; height: 6000px; pointer-events: none; }
+.node.groupbox { position: absolute; pointer-events: none; background: color-mix(in srgb, var(--tint, #63b3ed) 7%, transparent);
+  border: 2px dashed color-mix(in srgb, var(--tint, #63b3ed) 55%, transparent); border-radius: 12px; box-shadow: none; }
+.node.groupbox .node-head { pointer-events: auto; cursor: grab; background: color-mix(in srgb, var(--tint, #63b3ed) 22%, transparent) !important;
+  border-radius: 10px 10px 0 0; display: flex; gap: 6px; align-items: center; padding: 4px 8px; }
+.node.groupbox .node-head .node-title { flex: 1; font-weight: 600; }
+.node.groupbox .grip { pointer-events: auto; position: absolute; right: -2px; bottom: -2px; width: 16px; height: 16px; cursor: nwse-resize;
+  border-right: 3px solid color-mix(in srgb, var(--tint, #63b3ed) 70%, transparent); border-bottom: 3px solid color-mix(in srgb, var(--tint, #63b3ed) 70%, transparent);
+  border-radius: 0 0 10px 0; }
+.node.groupbox.selected { border-style: solid; border-color: var(--accent); }
+
+/* Soundboard */
+.node.src .pads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-bottom: 6px; }
+.pad { background: linear-gradient(180deg, #2c3648, #222a38); border: 1px solid var(--line); border-radius: 7px; padding: 9px 4px;
+  font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pad:hover { border-color: var(--src); }
+.pad:active { transform: translateY(1px); background: var(--src); color: #0b1220; }
+.clip-row { border-bottom: 1px solid var(--line); padding: 6px 0; }
+.clip-row input[type=text] { flex: 1; min-width: 0; }
+
+/* Setup wizard */
+.modal { position: fixed; inset: 0; background: rgba(5, 8, 14, .72); display: flex; align-items: center; justify-content: center; z-index: 40; }
+.modal-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 26px; width: min(520px, 92vw);
+  box-shadow: 0 20px 60px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 10px; }
+.modal-card h2 { margin: 0; }
+.modal-card .muted { font-size: 13px; margin: 0 0 4px; }
+.modal-card select { width: 100%; }
+.list-row.end { justify-content: flex-end; margin-top: 8px; }
+/* the wire layer only catches clicks on the wires themselves, so group titles under it stay clickable */
+.wires { pointer-events: none; }
+.wires path { pointer-events: stroke; }
+.wires path.temp { pointer-events: none; }
+.topbar .btn, .topbar .pill, .brand { white-space: nowrap; }
+.node-row .val { width: auto; min-width: 50px; white-space: nowrap; }

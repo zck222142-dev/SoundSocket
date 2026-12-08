@@ -90,7 +90,7 @@ function fitView() {
 }
 function setupCanvas() {
   const c = $('#canvas');
-  const isBackground = t => ['canvas', 'world', 'nodes', 'wires'].includes(t.id);
+  const isBackground = t => ['canvas', 'world', 'nodes', 'wires', 'groups'].includes(t.id);
   c.addEventListener('wheel', e => {
     e.preventDefault();
     zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
@@ -143,6 +143,7 @@ const TYPES = {
   input:      { label: 'Mic / Input',     icon: '🎤', kind: 'src' },
   loopback:   { label: 'Speaker capture', icon: '🔊', kind: 'src' },
   app:        { label: 'App audio',       icon: '🪟', kind: 'src' },
+  soundboard: { label: 'Soundboard',      icon: '🎹', kind: 'src' },
   gate:       { label: 'Noise gate',      icon: '🚪', kind: 'fx' },
   eq:         { label: 'Equalizer',       icon: '🎚', kind: 'fx' },
   compressor: { label: 'Compressor',      icon: '🗜', kind: 'fx' },
@@ -165,9 +166,11 @@ const TYPES = {
   recorder:   { label: 'Recorder',        icon: '⏺', kind: 'dst' },
   micsend:    { label: 'Virtual mic',     icon: '🔌', kind: 'dst' },
   note:       { label: 'Note',            icon: '📝', kind: 'note' },
+  group:      { label: 'Group',           icon: '▭', kind: 'group' },
 };
-const hasOut = type => !!TYPES[type] && TYPES[type].kind !== 'dst'; // socket on the right
-const hasIn = type => !!TYPES[type] && TYPES[type].kind !== 'src';  // socket on the left
+const hasOut = type => !!TYPES[type] && (TYPES[type].kind === 'src' || TYPES[type].kind === 'fx'); // socket on the right
+const hasIn = type => !!TYPES[type] && (TYPES[type].kind === 'fx' || TYPES[type].kind === 'dst');  // socket on the left
+const isDecoration = type => !!TYPES[type] && (TYPES[type].kind === 'note' || TYPES[type].kind === 'group');
 const ACTIONS = {
   record:  'Start/stop recording',
   restart: 'Restart audio engine',
@@ -178,7 +181,18 @@ const ACTIONS = {
   faderup: 'Slider up a step',
   faderdown: 'Slider down a step',
   link:    'Mute/unmute a wire',
+  ptt:     'Push-to-talk (hold) on a Switch',
+  ptm:     'Push-to-mute (hold) on a Switch',
+  scene:   'Switch to a scene',
+  clip:    'Play a soundboard sound',
+  stopclips: 'Stop a soundboard',
+  muteall: 'Mute all / unmute all',
 };
+// Hotkey actions that need something picked (a node, wire, scene or sound)
+const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown', 'ptt', 'ptm', 'scene', 'clip', 'stopclips'];
+// Switch pedal modes, and the hotkey action each one uses
+const SWITCH_MODES = { toggle: 'Press to switch on/off', 'hold-talk': 'Push-to-talk (hold the key to talk)', 'hold-mute': 'Push-to-mute (hold the key to go silent)' };
+const SWITCH_ACTION = { toggle: 'switch', 'hold-talk': 'ptt', 'hold-mute': 'ptm' };
 const BAND_TYPES = { highpass: 'Low cut', lowshelf: 'Low shelf', peak: 'Peak', highshelf: 'High shelf', lowpass: 'High cut' };
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -242,6 +256,7 @@ let saveTimer;
 let savePending = false;
 let knownRevision = -1;
 function save() {
+  historyTouch();
   clearTimeout(saveTimer);
   savePending = true;
   saveTimer = setTimeout(async () => {
@@ -268,7 +283,7 @@ function defaultFx() {
     modulation: { mode: 'chorus', rateHz: 0.8, depth: 0.5, mix: 0.5, feedback: 0.3 },
     distortion: { mode: 'overdrive', driveDb: 12, toneHz: 6000, levelDb: -6, mix: 1, bits: 8, downsample: 4 },
     gain: { gainDb: 0, invertPhase: false },
-    switch: { on: true, fadeMs: 15 },
+    switch: { on: true, fadeMs: 15, mode: 'toggle' },
     fader: { level: 1, lastLevel: 1, step: 0.1, glideMs: 150 },
   };
 }
@@ -302,10 +317,12 @@ const linkById = id => S.graph.links.find(l => l.id === id);
 // ---------- Nodes ----------
 
 function renderNodes() {
-  const box = $('#nodes');
+  const box = $('#nodes'), groups = $('#groups');
   box.innerHTML = '';
-  for (const n of S.graph.nodes) box.append(nodeEl(n));
+  groups.innerHTML = '';
+  for (const n of S.graph.nodes) (n.type === 'group' ? groups : box).append(nodeEl(n));
   drawWires();
+  renderTopbar();
 }
 
 function nodeEl(n) {
@@ -320,6 +337,7 @@ function nodeEl(n) {
   if (n.color) { div.classList.add('tinted'); div.style.setProperty('--tint', n.color); }
   div.addEventListener('mousedown', () => select('node', n.id));
   if (t.kind === 'note') return noteEl(n, div);
+  if (t.kind === 'group') return groupEl(n, div);
 
   const title = el('span', { class: 'node-title', title: 'Double-click to rename' }, n.name || t.label);
   title.addEventListener('dblclick', () => {
@@ -341,6 +359,7 @@ function nodeEl(n) {
     if (list) {
       const s = el('select', { onchange: e => {
         n.deviceId = e.target.value || null;
+        n.deviceName = n.deviceId ? e.target.selectedOptions[0].textContent.replace(/ \(default\)$/, '') : null; // so shared setups can find it on another PC
         if (n.type === 'micsend' && DEFAULT_MICSEND_NAMES.has(n.name)) { n.name = micsendName(n); renderNodes(); }
         save();
       } });
@@ -353,6 +372,7 @@ function nodeEl(n) {
       if (!found) s.append(el('option', { value: n.deviceId, selected: true }, n.deviceId + ' (not found)'));
       body.append(s);
     }
+    if (n.type === 'soundboard') body.append(soundboardPads(n));
     if (n.type === 'recorder') body.append(el('div', { class: 'note' }, 'Press Record to save what\'s wired in here.'));
     if (n.type === 'micsend') body.append(el('div', { class: 'note' }, D.isWindows
       ? (n.deviceId === 'vbcable' ? 'In Discord, pick "CABLE Output" as your input device.'
@@ -446,12 +466,16 @@ function pedalControls(n) {
       'Delay only (to sync with video)'));
 
   if (n.type === 'switch') {
-    const on = f.switch.on;
+    const on = f.switch.on, mode = f.switch.mode || 'toggle';
+    const hint = mode === 'hold-talk' ? (on ? 'talking (key held)' : 'hold the key to talk')
+      : mode === 'hold-mute' ? (on ? 'audio passes through' : 'silent (key held)')
+      : (on ? 'audio passes through' : 'silent');
     kids.push(
-      el('button', { class: `bigswitch ${on ? '' : 'off'}`, title: 'Click or press the hotkey to switch',
+      switchModeSelect(n),
+      el('button', { class: `bigswitch ${on ? '' : 'off'}`, title: mode === 'toggle' ? 'Click or press the hotkey to switch' : 'Hold the hotkey (clicking flips it too)',
         onclick: e => { e.stopPropagation(); f.switch.on = !f.switch.on; save(); refreshNode(n.id); syncSide(n); } },
-        on ? 'ON' : 'OFF', el('small', {}, on ? 'audio passes through' : 'silent')),
-      hotkeyField('Hotkey', 'switch', n));
+        on ? 'ON' : 'OFF', el('small', {}, hint)),
+      hotkeyField('Hotkey', SWITCH_ACTION[mode], n));
   }
   if (n.type === 'fader') {
     const pct = el('span', { class: 'pct' }, fmtPct(f.fader.level));
@@ -489,7 +513,9 @@ function pedalControls(n) {
  * A box on a pedal: click it, press keys, and that becomes the hotkey for this pedal's action.
  * It's the same list as Settings → Hotkeys. ✕ removes it.
  */
-function hotkeyField(label, action, n) {
+function hotkeyField(label, action, n, targetId, targetName) {
+  if (targetId === undefined) { targetId = n.id; targetName = n.name; }
+  n = { id: targetId, name: targetName }; // what the key is for
   const binding = S.hotkeys.find(h => h.action === action && h.target === n.id);
   const input = el('input', { type: 'text', readonly: true, value: binding ? binding.keys : '',
     placeholder: 'click, then press keys', title: 'Click here, then press the key combo (Esc to cancel)' });
@@ -595,12 +621,13 @@ function addNode(type, at) {
 }
 
 /** Size a node of this kind usually takes up (for finding room for it). */
-const nodeSize = type => TYPES[type] && TYPES[type].kind === 'note' ? { w: 200, h: 110 } : { w: NODE_W, h: 190 };
+const nodeSize = type => type === 'group' ? { w: 440, h: 280 } : TYPES[type] && TYPES[type].kind === 'note' ? { w: 200, h: 110 } : { w: NODE_W, h: 190 };
 
 /** True if a node at (x, y) would overlap an existing one. */
 function spotTaken(x, y, size) {
   const pad = 16;
   return S.graph.nodes.some(o => {
+    if (o.type === 'group') return false;
     const d = document.querySelector(`.node[data-id="${o.id}"]`);
     const ow = d ? d.offsetWidth : NODE_W, oh = d ? d.offsetHeight : 190;
     return x < o.x + ow + pad && x + size.w + pad > o.x && y < o.y + oh + pad && y + size.h + pad > o.y;
@@ -630,6 +657,8 @@ function addNode2(type, extra, at) {
     gainDb: 0, muted: false, monitor: false, bypass: false, fx: defaultFx(),
     ...extra,
   };
+  if (type === 'soundboard') n.clips = [];
+  if (type === 'group') { n.name = 'Group' + (same ? ` ${same + 1}` : ''); n.width = 440; n.height = 280; }
   if (type === 'micsend') {
     if (D.isWindows && D.vbCable) n.deviceId = 'vbcable'; // simplest choice when it's there
     n.name = micsendName(n);
@@ -873,13 +902,16 @@ function renderSide() {
   if (side.kind === 'fx') {
     const n = nodeById(side.id);
     if (!n) return closeSide();
-    $('#side-title').textContent = `${n.name} · Effects`;
+    $('#side-title').textContent = `${n.name} · ${n.type === 'soundboard' ? 'Sounds' : 'Settings'}`;
     renderFx(body, n);
   } else if (side.kind === 'link') {
     const l = linkById(side.id);
     if (!l) return closeSide();
     $('#side-title').textContent = 'Wire';
     renderLink(body, l);
+  } else if (side.kind === 'scenes') {
+    $('#side-title').textContent = 'Scenes';
+    renderScenes(body);
   } else {
     $('#side-title').textContent = 'Settings';
     renderSettings(body);
@@ -908,6 +940,7 @@ function section(title, obj, key, ...kids) {
 
 function renderFx(body, n) {
   const f = n.fx;
+  if (n.type === 'soundboard') { renderSoundboardSide(body, n); return; }
   body.append(el('label', { class: 'check' },
     el('input', { type: 'checkbox', checked: !n.bypass, onchange: e => { n.bypass = !e.target.checked; save(); refreshNode(n.id); } }),
     'Pedal on (untick to bypass)'));
@@ -1080,10 +1113,14 @@ function renderFx(body, n) {
   if (n.type === 'switch') {
     const w = f.switch;
     body.append(section('Switch', null, null,
-      el('div', { class: 'note' }, 'Audio passes through while it\'s ON. One press of the hotkey turns it OFF (silent), the next press turns it back ON. It fades quickly, so there\'s no click.'),
-      check('On (audio passes through)', w, 'on'),
+      el('div', { class: 'note' }, (w.mode || 'toggle') === 'toggle'
+        ? 'Audio passes through while it\'s ON. One press of the hotkey turns it OFF (silent), the next press turns it back ON. It fades quickly, so there\'s no click.'
+        : w.mode === 'hold-talk' ? 'Push-to-talk: silent until you hold the hotkey down. Let go and it goes quiet again.'
+        : 'Push-to-mute: audio passes through, except while you hold the hotkey down.'),
+      el('div', { class: 'field wide' }, el('label', {}, 'Mode'), switchModeSelect(n)),
+      check('On (audio passes through)', w, 'on', () => refreshNode(n.id)),
       slider('Fade time', w, 'fadeMs', 1, 500, 1, fmtMs),
-      hotkeyField('Hotkey', 'switch', n)));
+      hotkeyField('Hotkey', SWITCH_ACTION[w.mode || 'toggle'], n)));
   }
 
   if (n.type === 'fader') {
@@ -1159,6 +1196,15 @@ function renderSettings(body) {
   body.append(section('Canvas', null, null,
     check('Snap pedals to the grid when dragging', S, 'snapToGrid')));
 
+  body.append(section('Share & setup', null, null,
+    el('div', { class: 'note' }, 'Save your whole board (pedals, wires, scenes, hotkeys) to a .soundsocket file, and load a friend\'s. Devices are matched by name; anything not found uses the default. Soundboard sounds aren\'t included.'),
+    el('div', { class: 'list-row' },
+      el('button', { class: 'btn small', onclick: exportSetup }, '⬇ Export setup'),
+      el('button', { class: 'btn small', onclick: importSetup }, '⬆ Import setup')),
+    el('button', { class: 'btn small', onclick: () => {
+      if (confirm('Run the setup wizard? It replaces what\'s on your board now (you can undo with Ctrl+Z).')) showWizard();
+    } }, '🧭 Run setup wizard again')));
+
   body.append(section('General', null, null,
     check('Start SoundSocket when I log in', S, 'autoStart'),
     check('…and keep the window closed (runs in the background)', S, 'startInBackground'),
@@ -1179,11 +1225,15 @@ function renderSettings(body) {
 
   // Hotkeys
   const hk = el('div', {});
-  const targets = action => action === 'link'
+  const targets = action => action === 'scene' ? (S.scenes || []).map(sc => ({ id: sc.id, name: sc.name }))
+    : action === 'clip' ? S.graph.nodes.filter(n => n.type === 'soundboard').flatMap(n => (n.clips || []).map(c => ({ id: `${n.id}/${c.id}`, name: `${n.name}: ${c.name}` })))
+    : action === 'stopclips' ? S.graph.nodes.filter(n => n.type === 'soundboard').map(n => ({ id: n.id, name: n.name }))
+    : (action === 'ptt' || action === 'ptm') ? S.graph.nodes.filter(n => n.type === 'switch').map(n => ({ id: n.id, name: n.name }))
+    : action === 'link'
     ? S.graph.links.map(l => ({ id: l.id, name: `${(nodeById(l.from) || {}).name} → ${(nodeById(l.to) || {}).name}` }))
     : S.graph.nodes.filter(n => action === 'monitor' ? hasOut(n.type) : action === 'bypass' ? TYPES[n.type].kind === 'fx'
         : action === 'switch' ? (n.type === 'switch' || n.type === 'fader')
-        : (action === 'faderup' || action === 'faderdown') ? n.type === 'fader' : TYPES[n.type].kind !== 'note')
+        : (action === 'faderup' || action === 'faderdown') ? n.type === 'fader' : !isDecoration(n.type))
         .map(n => ({ id: n.id, name: n.name }));
   S.hotkeys.forEach((b, i) => {
     const keys = el('input', { type: 'text', value: b.keys, readonly: true, title: 'Click, then press the keys', placeholder: 'Click, then press keys' });
@@ -1197,7 +1247,7 @@ function renderSettings(body) {
       ...Object.entries(ACTIONS).map(([k, v]) => el('option', { value: k, selected: k === b.action }, v)));
     const row = el('div', { class: 'hk' }, keys, act,
       el('button', { class: 'icon-btn', title: 'Remove', onclick: () => { S.hotkeys.splice(i, 1); save(); renderSide(); } }, '✕'));
-    if (['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown'].includes(b.action)) {
+    if (TARGETED.includes(b.action)) {
       row.append(el('select', { class: 'target', onchange: e => { b.target = e.target.value || null; save(); } },
         el('option', { value: '' }, '— pick one —'),
         ...targets(b.action).map(t => el('option', { value: t.id, selected: t.id === b.target }, t.name))));
@@ -1373,6 +1423,7 @@ async function pollState() {
   else if (ST.revision > knownRevision && !savePending) {
     knownRevision = ST.revision;
     S = await api('/settings');
+    historyReset();
     renderNodes();
     if (side) renderSide();
   }
@@ -1483,6 +1534,442 @@ async function loadDevices() {
   return changed;
 }
 
+// ---------- Switch modes ----------
+
+/** Toggle / push-to-talk / push-to-mute. Moves the Switch's hotkey to the matching action. */
+function switchModeSelect(n) {
+  const w = n.fx.switch;
+  return el('select', { class: 'small', title: 'How the hotkey works', onmousedown: e => e.stopPropagation(), onchange: e => {
+    const old = SWITCH_ACTION[w.mode || 'toggle'];
+    w.mode = e.target.value;
+    const now = SWITCH_ACTION[w.mode];
+    for (const h of S.hotkeys) if (h.target === n.id && h.action === old) h.action = now;
+    w.on = w.mode !== 'hold-talk'; // push-to-talk starts silent
+    save(); refreshNode(n.id); syncSide(n);
+  } }, ...Object.entries(SWITCH_MODES).map(([k, v]) => el('option', { value: k, selected: k === (w.mode || 'toggle') }, v)));
+}
+const heldKeys = new Map(); // in-window push-to-talk keys being held (code → binding)
+
+// ---------- Group boxes ----------
+
+/** A labelled box behind the pedals. Drag its title bar to move it and everything inside it. */
+function groupEl(n, div) {
+  div.classList.add('groupbox');
+  div.style.width = (n.width || 440) + 'px';
+  div.style.height = (n.height || 280) + 'px';
+  const title = el('span', { class: 'node-title', title: 'Double-click to rename' }, n.name || 'Group');
+  title.addEventListener('dblclick', () => {
+    const v = prompt('Name this group', n.name);
+    if (v !== null) { n.name = v.trim(); save(); renderNodes(); }
+  });
+  const head = el('div', { class: 'node-head' }, el('span', {}, '▭'), title,
+    el('button', { class: 'icon-btn', title: 'Remove the box (what\'s inside stays)', onclick: e => { e.stopPropagation(); removeNode(n.id); } }, '✕'));
+  head.addEventListener('mousedown', e => startGroupDrag(e, n, div));
+  const grip = el('div', { class: 'grip', title: 'Drag to resize' });
+  grip.addEventListener('mousedown', e => startGroupResize(e, n, div));
+  div.append(head, grip);
+  return div;
+}
+
+/** Nodes whose top-left corner is inside the group. */
+function nodesInGroup(g) {
+  const w = g.width || 440, h = g.height || 280;
+  return S.graph.nodes.filter(o => o.type !== 'group' && o.x >= g.x && o.y >= g.y && o.x < g.x + w && o.y < g.y + h);
+}
+
+function startGroupDrag(e, g, div) {
+  if (e.button !== 0 || e.target.closest('button')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  select('node', g.id);
+  const sx = e.clientX, sy = e.clientY, gx = g.x, gy = g.y;
+  const inside = nodesInGroup(g).map(o => ({ o, x: o.x, y: o.y, div: document.querySelector(`.node[data-id="${o.id}"]`) }));
+  const move = ev => {
+    const nx = snap(Math.max(0, Math.round(gx + (ev.clientX - sx) / view.z)));
+    const ny = snap(Math.max(0, Math.round(gy + (ev.clientY - sy) / view.z)));
+    const dx = nx - gx, dy = ny - gy;
+    g.x = nx; g.y = ny;
+    div.style.left = g.x + 'px'; div.style.top = g.y + 'px';
+    for (const it of inside) {
+      it.o.x = Math.max(0, it.x + dx); it.o.y = Math.max(0, it.y + dy);
+      if (it.div) { it.div.style.left = it.o.x + 'px'; it.div.style.top = it.o.y + 'px'; }
+    }
+    drawWires();
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', move);
+    document.removeEventListener('mouseup', up);
+    if (g.x !== gx || g.y !== gy) save();
+  };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+}
+
+function startGroupResize(e, g, div) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const sx = e.clientX, sy = e.clientY, w0 = g.width || 440, h0 = g.height || 280;
+  const move = ev => {
+    g.width = Math.max(160, snap(Math.round(w0 + (ev.clientX - sx) / view.z)));
+    g.height = Math.max(80, snap(Math.round(h0 + (ev.clientY - sy) / view.z)));
+    div.style.width = g.width + 'px'; div.style.height = g.height + 'px';
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', move);
+    document.removeEventListener('mouseup', up);
+    if (g.width !== w0 || g.height !== h0) save();
+  };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+}
+
+// ---------- Soundboard ----------
+
+async function playClip(n, c) {
+  try { const r = await api('/action', 'POST', { action: 'clip', target: `${n.id}/${c.id}` }); if (!r.message.startsWith('▶')) toast(r.message); }
+  catch (e) { toast('Couldn\'t play: ' + e.message); }
+}
+
+/** The pads on the Soundboard node. */
+function soundboardPads(n) {
+  const clips = n.clips || [];
+  const grid = el('div', { class: 'pads' });
+  for (const c of clips)
+    grid.append(el('button', { class: 'pad', title: `Play "${c.name}"`, onmousedown: e => e.stopPropagation(),
+      onclick: e => { e.stopPropagation(); playClip(n, c); } }, c.name));
+  if (!clips.length) grid.append(el('div', { class: 'note', style: 'margin:0;grid-column:1/-1' }, 'No sounds yet. Press + Add sound.'));
+  return el('div', {}, grid, el('div', { class: 'node-row' },
+    el('button', { class: 'toggle', onclick: e => { e.stopPropagation(); addSounds(n); } }, '+ Add sound'),
+    el('button', { class: 'toggle', title: 'Stop every sound on this board', onclick: e => { e.stopPropagation(); api('/action', 'POST', { action: 'stopclips', target: n.id }); } }, '■ Stop'),
+    el('button', { class: 'toggle', onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Edit')));
+}
+
+function renderSoundboardSide(body, n) {
+  const clips = n.clips || (n.clips = []);
+  const list = el('div', {});
+  clips.forEach((c, i) => {
+    list.append(el('div', { class: 'clip-row' },
+      el('div', { class: 'list-row' },
+        el('button', { class: 'icon-btn', title: 'Play', onclick: () => playClip(n, c) }, '▶'),
+        el('input', { type: 'text', value: c.name, onchange: e => { c.name = e.target.value.trim() || 'Sound'; save(); refreshNode(n.id); } }),
+        el('button', { class: 'icon-btn', title: 'Remove this sound', onclick: () => {
+          clips.splice(i, 1);
+          S.hotkeys = S.hotkeys.filter(h => !(h.action === 'clip' && h.target === `${n.id}/${c.id}`));
+          save(); refreshNode(n.id); renderSide();
+        } }, '✕')),
+      slider('Volume', c, 'volumeDb', -40, 12, 0.5, fmtDb),
+      hotkeyField('Hotkey', 'clip', n, `${n.id}/${c.id}`, `${n.name}: ${c.name}`)));
+  });
+  body.append(section('Soundboard', null, null,
+    el('div', { class: 'note' }, 'Wire this into your 🔌 virtual mic (so Discord hears it) and your headphones (so you hear it). Press a pad or its hotkey to play; pressing again restarts it. MP3, WAV, OGG and most other audio files work, up to about 2½ minutes each.'),
+    list,
+    el('div', { class: 'list-row' },
+      el('button', { class: 'btn small accent', onclick: () => addSounds(n) }, '+ Add sound'),
+      el('button', { class: 'btn small', onclick: () => api('/action', 'POST', { action: 'stopclips', target: n.id }) }, '■ Stop all')),
+    hotkeyField('Stop all key', 'stopclips', n)));
+}
+
+/** Pick audio files; the browser decodes them, and SoundSocket stores them as 48 kHz WAV. */
+function addSounds(n) {
+  const input = el('input', { type: 'file', accept: 'audio/*,.mp3,.wav,.ogg,.flac,.m4a', multiple: true });
+  input.onchange = async () => {
+    for (const f of input.files) {
+      toast(`Adding "${f.name}"…`);
+      try {
+        const wav = await fileToWav(f);
+        const r = await fetch('/api/sounds', { method: 'POST', headers: { 'X-SoundSocket': '1', 'Content-Type': 'audio/wav' }, body: wav });
+        if (!r.ok) throw new Error(await r.text());
+        const { file } = await r.json();
+        (n.clips || (n.clips = [])).push({ id: uid(), name: f.name.replace(/\.[^.]+$/, '').slice(0, 40), file, volumeDb: 0 });
+        save();
+        refreshNode(n.id);
+        syncSide(n);
+      } catch (e) { notify(`Couldn't add "${f.name}"`, e.message || 'That file couldn\'t be read as audio.', [], 'warn'); }
+    }
+  };
+  input.click();
+}
+
+async function fileToWav(file) {
+  const ctx = new AudioContext();
+  let audio;
+  try { audio = await ctx.decodeAudioData(await file.arrayBuffer()); } finally { ctx.close(); }
+  if (audio.duration > 150) throw new Error('That sound is too long (2½ minutes max).');
+  const rate = 48000, frames = Math.max(1, Math.ceil(audio.duration * rate));
+  const off = new OfflineAudioContext(2, frames, rate); // resample to 48 kHz stereo
+  const src = off.createBufferSource();
+  src.buffer = audio;
+  src.connect(off.destination);
+  src.start();
+  const out = await off.startRendering();
+  const L = out.getChannelData(0), R = out.getChannelData(1);
+  const buf = new ArrayBuffer(44 + frames * 4), v = new DataView(buf);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + frames * 4, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, frames * 4, true);
+  for (let i = 0, o = 44; i < frames; i++, o += 4) {
+    v.setInt16(o, Math.round(clamp(L[i], -1, 1) * 32767), true);
+    v.setInt16(o + 2, Math.round(clamp(R[i], -1, 1) * 32767), true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+// ---------- Scenes ----------
+
+/** Snapshot of volumes, mutes, bypasses, switches and sliders (same as the server's SceneConfig.Capture). */
+function captureScene(name, id) {
+  const nodes = {}, links = {};
+  for (const n of S.graph.nodes) {
+    if (isDecoration(n.type)) continue;
+    nodes[n.id] = { gainDb: n.gainDb, muted: n.muted, bypass: n.bypass, monitor: n.monitor,
+      switchOn: n.type === 'switch' ? n.fx.switch.on : null, faderLevel: n.type === 'fader' ? n.fx.fader.level : null };
+  }
+  for (const l of S.graph.links) links[l.id] = { gainDb: l.gainDb, muted: l.muted };
+  return { id: id || uid(), name, nodes, links };
+}
+
+function renderTopbar() {
+  if (!S) return;
+  const bar = $('#scenes');
+  bar.innerHTML = '';
+  for (const sc of S.scenes || [])
+    bar.append(el('button', { class: `scene ${S.activeScene === sc.id ? 'on' : ''}`, title: `Switch to "${sc.name}"`, onclick: async () => {
+      const r = await api('/action', 'POST', { action: 'scene', target: sc.id });
+      toast(r.message);
+      pollState();
+    } }, sc.name));
+  bar.append(el('button', { class: 'scene add', title: 'Save how everything is set right now as a scene', onclick: () => {
+    const name = prompt('Name this scene (e.g. Gaming, Streaming, Quiet)', `Scene ${(S.scenes || []).length + 1}`);
+    if (!name || !name.trim()) return;
+    const sc = captureScene(name.trim());
+    (S.scenes || (S.scenes = [])).push(sc);
+    S.activeScene = sc.id;
+    save(); renderTopbar();
+    toast(`Saved scene "${sc.name}". Change things, then save another one.`);
+  } }, '＋ Scene'));
+  if ((S.scenes || []).length)
+    bar.append(el('button', { class: 'scene', title: 'Rename, update, delete scenes and give them hotkeys', onclick: () => side && side.kind === 'scenes' ? closeSide() : openSide('scenes') }, '⋯'));
+  const m = $('#btn-muteall');
+  m.classList.toggle('on', !!S.muteAll);
+  m.textContent = S.muteAll ? '🔇 Unmute' : '🔇 Mute all';
+  $('#btn-undo').disabled = !hist.undo.length && !hist.timer;
+  $('#btn-redo').disabled = !hist.redo.length;
+}
+
+function renderScenes(body) {
+  body.append(el('div', { class: 'note' }, 'A scene remembers every volume, mute, bypass, Switch and Slider. Switching scenes puts them back. Pedals and wires you add later aren\'t touched.'));
+  (S.scenes || []).forEach((sc, i) => {
+    body.append(el('div', { class: 'section' },
+      el('div', { class: 'list-row' },
+        el('input', { type: 'text', value: sc.name, onchange: e => { sc.name = e.target.value.trim() || sc.name; save(); renderTopbar(); } }),
+        el('button', { class: 'icon-btn', title: 'Delete scene', onclick: () => {
+          if (!confirm(`Delete scene "${sc.name}"?`)) return;
+          S.scenes.splice(i, 1);
+          S.hotkeys = S.hotkeys.filter(h => !(h.action === 'scene' && h.target === sc.id));
+          if (S.activeScene === sc.id) S.activeScene = null;
+          save(); renderTopbar(); renderSide();
+        } }, '✕')),
+      el('div', { class: 'list-row' },
+        el('button', { class: 'btn small', onclick: async () => { toast((await api('/action', 'POST', { action: 'scene', target: sc.id })).message); pollState(); } }, 'Switch to it'),
+        el('button', { class: 'btn small', title: 'Replace this scene with how things are set right now', onclick: () => {
+          S.scenes[i] = captureScene(sc.name, sc.id); S.activeScene = sc.id; save(); renderTopbar(); toast(`Updated "${sc.name}".`);
+        } }, 'Update to now')),
+      hotkeyField('Hotkey', 'scene', null, sc.id, sc.name)));
+  });
+}
+
+// ---------- Undo / redo ----------
+
+const hist = { undo: [], redo: [], base: null, timer: null };
+const MAX_HISTORY = 100;
+function historyReset() {
+  clearTimeout(hist.timer); hist.timer = null;
+  hist.base = S ? JSON.stringify(S.graph) : null;
+}
+/** Called on every save; quick edits (dragging a knob) become one step. */
+function historyTouch() {
+  if (hist.applying) return;
+  clearTimeout(hist.timer);
+  hist.timer = setTimeout(historyCommit, 500);
+}
+function historyCommit() {
+  clearTimeout(hist.timer); hist.timer = null;
+  const now = JSON.stringify(S.graph);
+  if (hist.base !== null && now !== hist.base) {
+    hist.undo.push(hist.base);
+    if (hist.undo.length > MAX_HISTORY) hist.undo.shift();
+    hist.redo = [];
+  }
+  hist.base = now;
+  renderTopbar();
+}
+function historyApply(from, to, label) {
+  if (hist.timer) historyCommit();
+  if (!from.length) { toast(`Nothing to ${label}.`); return; }
+  to.push(JSON.stringify(S.graph));
+  S.graph = JSON.parse(from.pop());
+  hist.base = JSON.stringify(S.graph);
+  hist.applying = true;
+  try { save(); } finally { hist.applying = false; }
+  if (sel && !(sel.kind === 'node' ? nodeById(sel.id) : linkById(sel.id))) sel = null;
+  renderNodes();
+  if (side) renderSide();
+}
+const undo = () => historyApply(hist.undo, hist.redo, 'undo');
+const redo = () => historyApply(hist.redo, hist.undo, 'redo');
+
+// ---------- Share setups ----------
+
+function exportSetup() {
+  const graph = JSON.parse(JSON.stringify(S.graph));
+  for (const n of graph.nodes) {
+    const d = n.deviceId && (deviceList(n.type) || []).find(x => x.id === n.deviceId);
+    if (d) n.deviceName = d.name.replace(/^Plug-in on: /, '').replace(/  ✓$/, '');
+    if (n.type === 'soundboard') n.clips = []; // the sound files stay on this PC
+  }
+  const file = { soundsocket: 1, version: ST ? ST.version : '', graph, scenes: S.scenes || [],
+    hotkeys: S.hotkeys.filter(h => h.action !== 'clip') };
+  const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })), download: 'my-setup.soundsocket' });
+  document.body.append(a); a.click(); a.remove();
+  toast('Exported. Send the file to a friend; they use ⚙ Settings → Import setup.');
+}
+
+function importSetup() {
+  const input = el('input', { type: 'file', accept: '.soundsocket,.json' });
+  input.onchange = async () => {
+    const f = input.files[0];
+    if (!f) return;
+    let data;
+    try { data = JSON.parse(await f.text()); } catch { toast('That isn\'t a SoundSocket setup file.'); return; }
+    if (!data || !data.graph || !Array.isArray(data.graph.nodes) || !Array.isArray(data.graph.links)) { toast('That isn\'t a SoundSocket setup file.'); return; }
+    if (!confirm(`Load "${f.name}"? It replaces your current board (Ctrl+Z undoes it).`)) return;
+    const missing = [];
+    for (const n of data.graph.nodes) {
+      if (!TYPES[n.type]) continue;
+      n.fx = { ...defaultFx(), ...(n.fx || {}) };
+      if (!n.deviceId) continue;
+      const list = deviceList(n.type) || [];
+      if (n.type === 'app' || list.some(d => d.id === n.deviceId) || (n.type === 'micsend' && n.deviceId === 'vbcable' && D.vbCable)) continue;
+      const byName = n.deviceName && list.find(d => d.name.toLowerCase() === n.deviceName.toLowerCase());
+      if (byName) n.deviceId = byName.id;
+      else { missing.push(n.deviceName || n.name); n.deviceId = (n.type === 'micsend' && D.vbCable) ? 'vbcable' : null; }
+    }
+    data.graph.nodes = data.graph.nodes.filter(n => TYPES[n.type]);
+    if (hist.timer) historyCommit();
+    hist.undo.push(JSON.stringify(S.graph)); hist.redo = [];
+    S.graph = data.graph;
+    S.scenes = Array.isArray(data.scenes) ? data.scenes : [];
+    S.activeScene = null;
+    if (Array.isArray(data.hotkeys)) S.hotkeys = data.hotkeys;
+    hist.base = JSON.stringify(S.graph);
+    save(); renderNodes(); closeSide(); setTimeout(fitView, 50);
+    notify('Setup loaded', missing.length ? `Not found on this PC, so they use the default device: ${missing.join(', ')}.` : 'Every device was found.', [], missing.length ? 'warn' : 'ok');
+  };
+  input.click();
+}
+
+// ---------- Setup wizard ----------
+
+function isFreshBoard() {
+  const g = S.graph;
+  return g.links.length === 0 && g.nodes.length <= 2 && g.nodes.every(n => n.id === 'mic' || n.id === 'speakers');
+}
+function maybeShowWizard() {
+  if (S.setupDone) return;
+  if (isFreshBoard()) showWizard();
+  else { S.setupDone = true; save(); } // people updating from an older version already have a board
+}
+
+function showWizard() {
+  const m = $('#modal');
+  const opt = (list, def) => [...list.map(d => el('option', { value: d.id, selected: d.isDefault }, d.name + (d.isDefault ? ' (default)' : '')))];
+  const mic = el('select', {}, el('option', { value: '' }, 'System default'), ...opt(D.inputs));
+  const head = el('select', {}, el('option', { value: '' }, 'System default'), ...opt(D.outputs));
+  const cleanup = el('input', { type: 'checkbox', checked: true });
+  const discord = el('input', { type: 'checkbox', checked: true });
+  const hear = el('input', { type: 'checkbox' });
+  const sb = el('input', { type: 'checkbox' });
+  const vbNote = el('div', { class: 'note' });
+  const refreshVb = () => {
+    vbNote.innerHTML = '';
+    if (!D.isWindows) { vbNote.append('Discord: pick "SoundSocket Discord Mic" as your input device.'); return; }
+    if (D.vbCable) vbNote.append('✓ VB-Cable is installed. In Discord, pick "CABLE Output" as your input device.');
+    else vbNote.append('Discord hears SoundSocket through VB-Cable (free, by VB-Audio). ',
+      D.vbCablePackage ? el('button', { class: 'btn small accent', onclick: async () => { await installVbCable(); refreshVb(); } }, 'Install VB-Cable') : 'Get it from vb-cable.com.');
+  };
+  refreshVb();
+  const close = () => { m.classList.add('hidden'); m.innerHTML = ''; };
+  const finish = build => {
+    if (build) buildFromWizard({ mic: mic.value || null, head: head.value || null, cleanup: cleanup.checked, discord: discord.checked, hear: hear.checked, soundboard: sb.checked });
+    S.setupDone = true;
+    save();
+    close();
+  };
+  m.innerHTML = '';
+  m.append(el('div', { class: 'modal-card' },
+    el('h2', {}, '👋 Welcome to SoundSocket'),
+    el('p', { class: 'muted' }, 'Answer a few questions and SoundSocket builds your board. You can change everything afterwards.'),
+    el('div', { class: 'field wide' }, el('label', {}, '🎤 Your microphone'), mic),
+    el('div', { class: 'field wide' }, el('label', {}, '🎧 Your headphones'), head),
+    el('label', { class: 'check' }, cleanup, 'Clean up my mic (removes background noise, cuts it when I\'m not talking)'),
+    el('label', { class: 'check' }, discord, 'Send my mic to Discord'),
+    vbNote,
+    el('label', { class: 'check' }, sb, 'Add a soundboard (plays into Discord and my headphones)'),
+    el('label', { class: 'check' }, hear, 'Let me hear my own mic in my headphones'),
+    el('div', { class: 'list-row end' },
+      el('button', { class: 'btn', onclick: () => finish(false) }, 'Skip'),
+      el('button', { class: 'btn accent', onclick: () => finish(true) }, 'Build my board'))));
+  m.classList.remove('hidden');
+}
+
+function buildFromWizard(o) {
+  if (hist.timer) historyCommit();
+  hist.undo.push(JSON.stringify(S.graph)); hist.redo = [];
+  const nodes = [], links = [];
+  const name = (list, id) => { const d = id && list.find(x => x.id === id); return d ? d.name : null; };
+  const node = (type, x, y, extra = {}) => {
+    const n = { id: uid(), type, name: TYPES[type].label, deviceId: null, x, y, gainDb: 0, muted: false, monitor: false, bypass: false, fx: defaultFx(), ...extra };
+    nodes.push(n);
+    return n;
+  };
+  const wire = (a, b) => links.push({ id: uid(), from: a.id, to: b.id, gainDb: 0, muted: false, toPort: null });
+  let x = 60;
+  const micN = node('input', x, 80, { name: 'Microphone', deviceId: o.mic, deviceName: name(D.inputs, o.mic) });
+  let last = micN;
+  if (o.cleanup) {
+    const ns = node('denoise', x += 310, 80, { name: 'Noise suppression' });
+    const gate = node('gate', x += 310, 80, { name: 'Noise gate' });
+    gate.fx.gate.enabled = true;
+    wire(last, ns); wire(ns, gate); last = gate;
+  }
+  x += 310;
+  let send = null;
+  if (o.discord) {
+    send = node('micsend', x, 80, { deviceId: D.isWindows ? (D.vbCable ? 'vbcable' : null) : null });
+    send.name = micsendName(send);
+    wire(last, send);
+  }
+  let phones = null;
+  const needPhones = o.hear || o.soundboard || !o.discord;
+  if (needPhones) {
+    phones = node('output', x, o.discord ? 330 : 80, { name: 'Headphones', deviceId: o.head, deviceName: name(D.outputs, o.head) });
+    if (o.hear || !o.discord) wire(last, phones);
+  }
+  if (o.soundboard) {
+    const board = node('soundboard', 60, 360, { clips: [] });
+    if (send) wire(board, send);
+    if (phones) wire(board, phones);
+  }
+  S.graph = { nodes, links };
+  hist.base = JSON.stringify(S.graph);
+  renderNodes();
+  setTimeout(fitView, 50);
+  toast('Your board is ready. Drag pedals around, or add more from the left.');
+}
+
 // ---------- Start ----------
 
 async function init() {
@@ -1507,6 +1994,11 @@ async function init() {
   document.addEventListener('keydown', async e => {
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
     if (typing) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+      if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return; }
+    }
     if (e.key === 'Escape' && paint.on) { setPaint(false); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel) {
       e.preventDefault();
@@ -1518,6 +2010,13 @@ async function init() {
       const c = comboFromEvent(e);
       if (!c) return;
       const b = S.hotkeys.find(h => normCombo(h.keys) === normCombo(c));
+      if (b && (b.action === 'ptt' || b.action === 'ptm')) {
+        e.preventDefault();
+        if (e.repeat || heldKeys.has(e.code)) return;
+        heldKeys.set(e.code, b);
+        api('/hold', 'POST', { action: b.action, target: b.target, down: true }).then(pollState).catch(() => { });
+        return;
+      }
       if (b) {
         e.preventDefault();
         const r = await api('/action', 'POST', { action: b.action, target: b.target });
@@ -1526,6 +2025,21 @@ async function init() {
       }
     }
   });
+
+  const release = code => {
+    const b = heldKeys.get(code);
+    if (!b) return;
+    heldKeys.delete(code);
+    api('/hold', 'POST', { action: b.action, target: b.target, down: false }).then(pollState).catch(() => { });
+  };
+  document.addEventListener('keyup', e => release(e.code));
+  window.addEventListener('blur', () => [...heldKeys.keys()].forEach(release)); // don't get stuck "held"
+
+  $('#btn-undo').onclick = undo;
+  $('#btn-redo').onclick = redo;
+  $('#btn-muteall').onclick = () => { S.muteAll = !S.muteAll; save(); renderTopbar(); toast(S.muteAll ? 'Everything muted (recorders keep going).' : 'Unmuted.'); };
+  historyReset();
+  maybeShowWizard();
 
   setInterval(pollState, 1000);
   setInterval(async () => { if (await loadDevices()) renderNodes(); }, 8000);
