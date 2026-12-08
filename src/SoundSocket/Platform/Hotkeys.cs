@@ -57,8 +57,12 @@ public interface IHotkeyService : IDisposable
 
 public static class HotkeyServiceFactory
 {
-    public static IHotkeyService Create(Action<HotkeyBinding> onPressed) =>
-        OperatingSystem.IsWindows() ? new WindowsHotkeys(onPressed) : new NoGlobalHotkeys();
+    /// <param name="onPressed">A normal hotkey was pressed.</param>
+    /// <param name="onHold">A hold hotkey (push-to-talk / push-to-mute) went down (true) or up (false).</param>
+    public static IHotkeyService Create(Action<HotkeyBinding> onPressed, Action<HotkeyBinding, bool> onHold) =>
+        OperatingSystem.IsWindows() ? new WindowsHotkeys(onPressed, onHold) : new NoGlobalHotkeys();
+
+    public static bool IsHold(HotkeyBinding b) => b.Action is HotkeyActions.PushToTalk or HotkeyActions.PushToMute;
 }
 
 /// <summary>
@@ -81,7 +85,13 @@ public sealed class WindowsHotkeys : IHotkeyService
     private const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_SHIFT = 4, MOD_WIN = 8, MOD_NOREPEAT = 0x4000;
 
     private readonly Action<HotkeyBinding> _onPressed;
+    private readonly Action<HotkeyBinding, bool> _onHold;
     private readonly Thread _thread;
+    // Hold hotkeys (push-to-talk) use a low-level keyboard hook, which also tells us when a key is let go.
+    private IntPtr _hook;
+    private LowLevelKeyboardProc? _hookProc; // kept in a field so it isn't garbage-collected
+    private List<(HotkeyBinding Binding, KeyCombo Combo)> _holds = [];
+    private bool[] _held = [];
     private readonly ManualResetEventSlim _queueReady = new();
     private uint _threadId;
     private IReadOnlyList<HotkeyBinding> _pending = [];
@@ -91,9 +101,10 @@ public sealed class WindowsHotkeys : IHotkeyService
 
     public bool IsGlobal => true;
 
-    public WindowsHotkeys(Action<HotkeyBinding> onPressed)
+    public WindowsHotkeys(Action<HotkeyBinding> onPressed, Action<HotkeyBinding, bool> onHold)
     {
         _onPressed = onPressed;
+        _onHold = onHold;
         _thread = new Thread(Run) { IsBackground = true, Name = "SoundSocket hotkeys" };
         _thread.Start();
         _queueReady.Wait(2000);
@@ -120,15 +131,30 @@ public sealed class WindowsHotkeys : IHotkeyService
                 for (int i = 0; i < _active.Count; i++) UnregisterHotKey(IntPtr.Zero, i + 1);
                 var list = Volatile.Read(ref _pending);
                 var failures = new List<string>();
+                var holds = new List<(HotkeyBinding, KeyCombo)>();
                 for (int i = 0; i < list.Count; i++)
                 {
                     var combo = KeyCombo.Parse(list[i].Keys);
-                    if (combo is not { } c) { failures.Add($"{list[i].Keys}: not a valid key combo"); continue; }
+                    if (combo is not { } c) { if (!string.IsNullOrWhiteSpace(list[i].Keys)) failures.Add($"{list[i].Keys}: not a valid key combo"); continue; }
+                    if (HotkeyServiceFactory.IsHold(list[i])) { holds.Add((list[i], c)); continue; }
                     uint mods = MOD_NOREPEAT | (c.Ctrl ? MOD_CONTROL : 0) | (c.Alt ? MOD_ALT : 0) | (c.Shift ? MOD_SHIFT : 0) | (c.Win ? MOD_WIN : 0);
                     if (!RegisterHotKey(IntPtr.Zero, i + 1, mods, c.VirtualKey))
                         failures.Add($"{list[i].Keys}: already used by another app");
                 }
                 _active = list;
+                _holds = holds;
+                _held = new bool[holds.Count];
+                if (holds.Count > 0 && _hook == IntPtr.Zero)
+                {
+                    _hookProc = HookProc;
+                    _hook = SetWindowsHookExW(13 /* WH_KEYBOARD_LL */, _hookProc, GetModuleHandleW(null), 0);
+                    if (_hook == IntPtr.Zero) failures.Add("Push-to-talk keys couldn't be set up.");
+                }
+                else if (holds.Count == 0 && _hook != IntPtr.Zero)
+                {
+                    UnhookWindowsHookEx(_hook);
+                    _hook = IntPtr.Zero;
+                }
                 _failures = failures;
                 _applied.Set();
             }
@@ -143,7 +169,52 @@ public sealed class WindowsHotkeys : IHotkeyService
             }
         }
         for (int i = 0; i < _active.Count; i++) UnregisterHotKey(IntPtr.Zero, i + 1);
+        if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
     }
+
+    /// <summary>Sees every key press and release. Must be quick; never blocks the key from the game.</summary>
+    private IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam)
+    {
+        if (code >= 0)
+        {
+            int msg = (int)wParam;
+            uint vk = (uint)Marshal.ReadInt32(lParam); // KBDLLHOOKSTRUCT.vkCode
+            bool down = msg is 0x100 or 0x104, up = msg is 0x101 or 0x105;
+            var holds = _holds;
+            var held = _held;
+            for (int i = 0; i < holds.Count && i < held.Length; i++)
+            {
+                var c = holds[i].Combo;
+                if (c.VirtualKey != vk) continue;
+                if (down && !held[i] && ModifiersMatch(c))
+                {
+                    held[i] = true;
+                    var b = holds[i].Binding;
+                    ThreadPool.QueueUserWorkItem(_ => { try { _onHold(b, true); } catch (Exception e) { Log.Warn(e.Message); } });
+                }
+                else if (up && held[i])
+                {
+                    held[i] = false;
+                    var b = holds[i].Binding;
+                    ThreadPool.QueueUserWorkItem(_ => { try { _onHold(b, false); } catch (Exception e) { Log.Warn(e.Message); } });
+                }
+            }
+        }
+        return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+    }
+
+    private static bool ModifiersMatch(KeyCombo c)
+    {
+        static bool Down(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+        return Down(0x11) == c.Ctrl && Down(0x12) == c.Alt && Down(0x10) == c.Shift && (Down(0x5B) || Down(0x5C)) == c.Win;
+    }
+
+    private delegate IntPtr LowLevelKeyboardProc(int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookExW(int idHook, LowLevelKeyboardProc fn, IntPtr hMod, uint threadId);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hhk, int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vk);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string? name);
 
     public void Dispose() => PostThreadMessage(_threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
 

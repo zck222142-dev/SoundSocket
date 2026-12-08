@@ -1,3 +1,4 @@
+using SoundSocket.Engine;
 using SoundSocket.Platform;
 using SoundSocket.Settings;
 
@@ -7,6 +8,7 @@ public static class Endpoints
 {
     public sealed record ActionRequest(string Action, string? Target);
     public sealed record NameRequest(string Name);
+    public sealed record HoldRequest(string Action, string? Target, bool Down);
 
     public static void Map(WebApplication app, AppState state, IHostApplicationLifetime lifetime)
     {
@@ -70,6 +72,23 @@ public static class Endpoints
         api.MapPost("/engine/restart", () => Results.Json(new { message = state.RunAction(HotkeyActions.Restart, null) }));
 
         api.MapPost("/action", (ActionRequest r) => Results.Json(new { message = state.RunAction(r.Action, r.Target) }));
+
+        // Push-to-talk from the window (key down / key up)
+        api.MapPost("/hold", (HoldRequest r) => Results.Json(new { message = state.Hold(r.Action, r.Target, r.Down) }));
+
+        // ---- Soundboard clips: the window converts your file to 48 kHz WAV and uploads it ----
+        api.MapPost("/sounds", async (HttpRequest req) =>
+        {
+            if (req.ContentLength is > SoundStore.MaxBytes) return Results.BadRequest("That sound is too long (about 2½ minutes max).");
+            using var ms = new MemoryStream();
+            await req.Body.CopyToAsync(ms);
+            try
+            {
+                var (file, seconds) = SoundStore.Save(ms.ToArray());
+                return Results.Json(new { file, seconds });
+            }
+            catch (Exception e) { return Results.BadRequest(e.Message); }
+        });
 
         api.MapPost("/recordings/open", () =>
         {

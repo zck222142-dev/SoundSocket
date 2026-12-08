@@ -376,6 +376,24 @@ public sealed class AudioEngine : IDisposable
         }
     }
 
+    /// <summary>Plays a clip on a Soundboard node. False if that node isn't running.</summary>
+    public bool PlayClip(string nodeId, string clipId, float[] data, float gain)
+    {
+        lock (_lock)
+        {
+            var src = _sources.FirstOrDefault(s => s.Node.Id == nodeId);
+            if (src?.Stream is not SoundboardStream sb) return false;
+            sb.Play(clipId, data, gain);
+            return true;
+        }
+    }
+
+    public void StopClips(string nodeId)
+    {
+        lock (_lock)
+            if (_sources.FirstOrDefault(s => s.Node.Id == nodeId)?.Stream is SoundboardStream sb) sb.StopAll();
+    }
+
     public bool HasRecorder
     {
         get { lock (_lock) return _sinks.Any(s => s.Node.Type == NodeTypes.Recorder && s.Stream != null); }
@@ -408,7 +426,7 @@ public sealed class AudioEngine : IDisposable
     {
         static string Dev(string? id) => BackendFactory.IsDefault(id) ? "default" : id!;
         var parts = new List<string>();
-        foreach (var n in s.Graph.Nodes.Where(n => !NodeTypes.IsNote(n.Type)).OrderBy(n => n.Id, StringComparer.Ordinal))
+        foreach (var n in s.Graph.Nodes.Where(n => !NodeTypes.IsDecoration(n.Type)).OrderBy(n => n.Id, StringComparer.Ordinal))
             parts.Add($"n:{n.Id}|{n.Type}|{(NodeTypes.IsEffect(n.Type) ? "" : Dev(n.DeviceId))}");
         foreach (var l in s.Graph.Links.OrderBy(l => l.Id, StringComparer.Ordinal))
             parts.Add($"l:{l.Id}|{l.From}>{l.To}|{l.ToPort}");
@@ -554,7 +572,10 @@ public sealed class AudioEngine : IDisposable
             IAudioStream? stream = null;
             try
             {
-                stream = _backend.OpenCapture(kind, src.Node.DeviceId, src.OnData);
+                // A soundboard makes its own audio; everything else comes from a device.
+                stream = src.Node.Type == NodeTypes.Soundboard
+                    ? new SoundboardStream(src.OnData)
+                    : _backend.OpenCapture(kind, src.Node.DeviceId, src.OnData);
                 stream.Faulted += e => OnFault(id, e);
                 stream.Start();
                 src.Stream = stream;
@@ -589,9 +610,12 @@ public sealed class AudioEngine : IDisposable
         }
         foreach (var sink in _sinks)
         {
+            // "Mute all" silences everything you hear or send out, but recordings keep going.
+            bool muteAll = s.MuteAll && sink.Node.Type != NodeTypes.Recorder;
+            if (sink.Node.Id == MonitorSinkId) { sink.Muted = muteAll; continue; }
             if (!nodes.TryGetValue(sink.Node.Id, out var n)) continue;
             sink.Gain = Db.ToGain(n.GainDb);
-            sink.Muted = n.Muted;
+            sink.Muted = n.Muted || muteAll;
         }
         foreach (var (id, mon) in _monitorLinks)
             mon.Muted = !(nodes.TryGetValue(id, out var n) && n.Monitor);

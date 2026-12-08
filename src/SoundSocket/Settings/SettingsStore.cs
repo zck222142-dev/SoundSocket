@@ -129,6 +129,9 @@ public sealed class SettingsStore
         s.Graph.Links ??= [];
         s.Hotkeys ??= [];
         s.VirtualDevices ??= [];
+        s.Scenes ??= [];
+        foreach (var sc in s.Scenes) { sc.Nodes ??= []; sc.Links ??= []; sc.Name ??= "Scene"; }
+        if (s.ActiveScene != null && s.Scenes.All(sc => sc.Id != s.ActiveScene)) s.ActiveScene = null;
         foreach (var n in s.Graph.Nodes)
         {
             n.Fx ??= new FxConfig();
@@ -149,6 +152,8 @@ public sealed class SettingsStore
             n.Fx.Distortion ??= new DistortionConfig();
             n.Fx.Gain ??= new GainConfig();
             n.Fx.Switch ??= new SwitchConfig();
+            n.Fx.Switch.Mode ??= SwitchModes.Toggle;
+            if (n.Type == NodeTypes.Soundboard) n.Clips ??= [];
             n.Fx.Fader ??= new FaderConfig();
             n.Fx.Fader.Level = Math.Clamp(n.Fx.Fader.Level, 0, 1);
             n.Fx.Fader.LastLevel = Math.Clamp(n.Fx.Fader.LastLevel, 0, 1);

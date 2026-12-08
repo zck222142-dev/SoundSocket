@@ -33,7 +33,7 @@ public sealed class AppState : IDisposable
         Backend = backend;
         Engine = new AudioEngine(backend);
         Engine.RestartRequested += () => { Log.Info("A device changed. Restarting engine."); RestartEngine(); };
-        Hotkeys = HotkeyServiceFactory.Create(b => RunAction(b.Action, b.Target));
+        Hotkeys = HotkeyServiceFactory.Create(b => RunAction(b.Action, b.Target), (b, down) => Hold(b.Action, b.Target, down));
         Url = $"http://127.0.0.1:{settings.Port}/";
     }
 
@@ -51,6 +51,7 @@ public sealed class AppState : IDisposable
             HotkeyProblems = Hotkeys.Apply(_settings.Hotkeys).ToList();
             AutoStart.Apply(_settings.AutoStart);
             _deviceSignature = DeviceSignature();
+            SoundStore.CleanUp(_settings.Graph.Nodes.Where(n => n.Clips != null).SelectMany(n => n.Clips!).Select(c => c.File));
         }
         // Every few seconds: if something failed to open and the device list changed
         // (e.g. headset plugged back in), restart so it comes back on its own.
@@ -110,6 +111,47 @@ public sealed class AppState : IDisposable
             case HotkeyActions.ToggleMute:
             case HotkeyActions.ToggleMonitor:
             case HotkeyActions.ToggleLink:
+            case HotkeyActions.Scene:
+            {
+                var st = Settings;
+                var scene = st.Scenes.FirstOrDefault(x => x.Id == target);
+                if (scene == null) return "That scene doesn't exist anymore.";
+                scene.ApplyTo(st.Graph);
+                st.ActiveScene = scene.Id;
+                Update(st);
+                return $"Scene: {scene.Name}";
+            }
+
+            case HotkeyActions.Clip:
+            {
+                var parts = (target ?? "").Split('/', 2);
+                if (parts.Length != 2) return "Pick a sound.";
+                var st = Settings;
+                var board = st.Graph.Nodes.FirstOrDefault(n => n.Id == parts[0] && n.Type == NodeTypes.Soundboard);
+                var clip = board?.Clips?.FirstOrDefault(c => c.Id == parts[1]);
+                if (board == null || clip == null) return "That sound doesn't exist anymore.";
+                var data = SoundStore.Load(clip.File);
+                if (data == null) return $"Couldn't load \"{clip.Name}\".";
+                return Engine.PlayClip(board.Id, clip.Id, data, Dsp.Db.ToGain(clip.VolumeDb))
+                    ? $"▶ {clip.Name}" : "That soundboard isn't running. Restart the engine.";
+            }
+
+            case HotkeyActions.StopClips:
+                Engine.StopClips(target ?? "");
+                return "Sounds stopped.";
+
+            case HotkeyActions.MuteAll:
+            {
+                var st = Settings;
+                st.MuteAll = !st.MuteAll;
+                Update(st);
+                return st.MuteAll ? "Everything muted." : "Unmuted.";
+            }
+
+            case HotkeyActions.PushToTalk:
+            case HotkeyActions.PushToMute:
+                return Hold(action, target, true); // a plain press (e.g. from a button) = pressed
+
             case HotkeyActions.ToggleBypass:
             case HotkeyActions.ToggleSwitch:
             case HotkeyActions.FaderUp:
@@ -167,6 +209,19 @@ public sealed class AppState : IDisposable
             default:
                 return $"Unknown action \"{action}\".";
         }
+    }
+
+    /// <summary>Push-to-talk / push-to-mute: key held down or let go.</summary>
+    public string Hold(string action, string? target, bool down)
+    {
+        var s = Settings;
+        var node = s.Graph.Nodes.FirstOrDefault(n => n.Id == target && n.Type == NodeTypes.Switch);
+        if (node == null) return "Pick a Switch pedal.";
+        bool on = action == HotkeyActions.PushToTalk ? down : !down;
+        if (node.Fx.Switch.On == on) return "";
+        node.Fx.Switch.On = on;
+        Update(s);
+        return $"{node.Name}: {(on ? "on" : "off")}";
     }
 
     private void Watchdog()

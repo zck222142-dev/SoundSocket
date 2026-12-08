@@ -33,6 +33,16 @@ public sealed class AppSettings
     /// <summary>Windows: show the mic plug-in (the backup to VB-Cable) in Settings and node choices.</summary>
     public bool MicPluginEnabled { get; set; }
 
+    /// <summary>Saved scenes (volumes, mutes, pedal on/offs) you can switch between.</summary>
+    public List<SceneConfig> Scenes { get; set; } = [];
+    public string? ActiveScene { get; set; }
+
+    /// <summary>The setup wizard has been run (or the user skipped it).</summary>
+    public bool SetupDone { get; set; }
+
+    /// <summary>Tray menu / hotkey: silence every output at once.</summary>
+    public bool MuteAll { get; set; }
+
     /// <summary>Snap nodes to the canvas grid when dragging.</summary>
     public bool SnapToGrid { get; set; }
     public int GridSize { get; set; } = 22;
@@ -59,6 +69,7 @@ public static class NodeTypes
     public const string Input = "input";       // microphone / line in
     public const string Loopback = "loopback"; // everything playing on an output
     public const string App = "app";           // one app's audio (Windows 11)
+    public const string Soundboard = "soundboard"; // plays your sound clips
 
     // Effect pedals (wire in and wire out)
     public const string Gate = "gate";
@@ -85,16 +96,19 @@ public static class NodeTypes
     public const string Recorder = "recorder"; // writes a .wav file
     public const string MicSend = "micsend";   // "Send to Discord mic"
 
-    // Not audio: a sticky note on the canvas
+    // Not audio: a sticky note, and a labelled box around a group of nodes
     public const string Note = "note";
+    public const string Group = "group";
 
-    public static bool IsSource(string type) => type is Input or Loopback or App;
+    public static bool IsSource(string type) => type is Input or Loopback or App or Soundboard;
     public static bool IsEffect(string type) =>
         type is Gate or Eq or Compressor or Limiter or Denoise or Ducker or Stereo or Delay
             or Reverb or DeEsser or Pitch or Leveler or Modulation or Distortion or Gain or Spectrum
             or Switch or Fader;
     public static bool IsSink(string type) => type is Output or Recorder or MicSend;
     public static bool IsNote(string type) => type == Note;
+    /// <summary>Notes and group boxes: on the canvas only, never part of the audio.</summary>
+    public static bool IsDecoration(string type) => type is Note or Group;
 
     /// <summary>Has a socket on the right (wires can start here).</summary>
     public static bool HasOutput(string type) => IsSource(type) || IsEffect(type);
@@ -119,6 +133,13 @@ public sealed class NodeConfig
     public string? Color { get; set; }
     /// <summary>Notes only: the text.</summary>
     public string? Text { get; set; }
+    /// <summary>The device's name when it was picked, so a shared setup can find it on another PC.</summary>
+    public string? DeviceName { get; set; }
+    /// <summary>Group boxes only: size.</summary>
+    public double? Width { get; set; }
+    public double? Height { get; set; }
+    /// <summary>Soundboard only: its clips.</summary>
+    public List<ClipConfig>? Clips { get; set; }
     /// <summary>Effect pedals only: footswitch off = audio passes through untouched.</summary>
     public bool Bypass { get; set; }
     /// <summary>Effect pedals only: the pedal's settings (only the part matching its type is used).</summary>
@@ -164,8 +185,16 @@ public sealed class FxConfig
     public FaderConfig Fader { get; set; } = new();
 }
 
+public static class SwitchModes
+{
+    public const string Toggle = "toggle";       // press = on/off
+    public const string HoldToTalk = "hold-talk"; // silent unless the key is held (push-to-talk)
+    public const string HoldToMute = "hold-mute"; // passes unless the key is held (push-to-mute)
+}
+
 public sealed class SwitchConfig
 {
+    public string Mode { get; set; } = SwitchModes.Toggle;
     /// <summary>On = audio passes through. Off = silent.</summary>
     public bool On { get; set; } = true;
     /// <summary>Fade time when switching, so there's no click.</summary>
@@ -382,4 +411,80 @@ public static class HotkeyActions
     public const string ToggleSwitch = "switch";    // target = switch pedal (or slider: silent/back)
     public const string FaderUp = "faderup";        // target = slider pedal
     public const string FaderDown = "faderdown";    // target = slider pedal
+    public const string PushToTalk = "ptt";         // hold: target = switch pedal (held = on)
+    public const string PushToMute = "ptm";         // hold: target = switch pedal (held = off)
+    public const string Scene = "scene";            // target = scene id
+    public const string Clip = "clip";              // target = "soundboardNodeId/clipId"
+    public const string StopClips = "stopclips";    // target = soundboard node id
+    public const string MuteAll = "muteall";        // silence every output
+}
+
+public sealed class ClipConfig
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("n")[..8];
+    public string Name { get; set; } = "Sound";
+    /// <summary>File name in the sounds folder (a .wav SoundSocket made from your file).</summary>
+    public string File { get; set; } = "";
+    public double VolumeDb { get; set; }
+}
+
+/// <summary>A snapshot of the "live" settings: switching scenes never rewires anything.</summary>
+public sealed class SceneConfig
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("n")[..8];
+    public string Name { get; set; } = "Scene";
+    public Dictionary<string, NodeState> Nodes { get; set; } = [];
+    public Dictionary<string, LinkState> Links { get; set; } = [];
+
+    public static SceneConfig Capture(string name, GraphConfig g) => new()
+    {
+        Name = name,
+        Nodes = g.Nodes.Where(n => !NodeTypes.IsDecoration(n.Type)).ToDictionary(n => n.Id, n => new NodeState
+        {
+            GainDb = n.GainDb,
+            Muted = n.Muted,
+            Bypass = n.Bypass,
+            Monitor = n.Monitor,
+            SwitchOn = n.Type == NodeTypes.Switch ? n.Fx.Switch.On : null,
+            FaderLevel = n.Type == NodeTypes.Fader ? n.Fx.Fader.Level : null,
+        }),
+        Links = g.Links.ToDictionary(l => l.Id, l => new LinkState { GainDb = l.GainDb, Muted = l.Muted }),
+    };
+
+    /// <summary>Puts the saved values back. Nodes/wires added after the scene was saved are left as they are.</summary>
+    public void ApplyTo(GraphConfig g)
+    {
+        foreach (var n in g.Nodes)
+        {
+            if (!Nodes.TryGetValue(n.Id, out var st)) continue;
+            n.GainDb = st.GainDb;
+            n.Muted = st.Muted;
+            n.Bypass = st.Bypass;
+            n.Monitor = st.Monitor;
+            if (st.SwitchOn is bool on) n.Fx.Switch.On = on;
+            if (st.FaderLevel is double lv) { n.Fx.Fader.Level = lv; if (lv > 0.001) n.Fx.Fader.LastLevel = lv; }
+        }
+        foreach (var l in g.Links)
+        {
+            if (!Links.TryGetValue(l.Id, out var st)) continue;
+            l.GainDb = st.GainDb;
+            l.Muted = st.Muted;
+        }
+    }
+}
+
+public sealed class NodeState
+{
+    public double GainDb { get; set; }
+    public bool Muted { get; set; }
+    public bool Bypass { get; set; }
+    public bool Monitor { get; set; }
+    public bool? SwitchOn { get; set; }
+    public double? FaderLevel { get; set; }
+}
+
+public sealed class LinkState
+{
+    public double GainDb { get; set; }
+    public bool Muted { get; set; }
 }

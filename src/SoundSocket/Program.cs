@@ -90,6 +90,8 @@ app.UseStaticFiles();
 var state = new AppState(store, settings, BackendFactory.Create());
 Endpoints.Map(app, state, app.Lifetime);
 
+IDisposable? tray = null;
+
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     try { state.Start(); }
@@ -97,6 +99,20 @@ app.Lifetime.ApplicationStarted.Register(() =>
 
     // After an update the old window reloads itself, so don't open a second one.
     if (!background && !updated) BrowserLauncher.Open(url);
+
+    if (OperatingSystem.IsWindows())
+    {
+        try
+        {
+            tray = new SoundSocket.Platform.TrayIcon(new(
+                Open: () => BrowserLauncher.Open(url),
+                ToggleMuteAll: () => state.RunAction(HotkeyActions.MuteAll, null),
+                IsMuted: () => state.Settings.MuteAll,
+                RestartEngine: () => state.RestartEngine(),
+                Quit: () => app.Lifetime.StopApplication()));
+        }
+        catch (Exception e) { Log.Warn($"Tray icon failed: {e.Message}"); }
+    }
 
     if (state.Settings.CheckUpdatesOnStart) _ = state.Updater.CheckAsync();
     InstallInfo.RefreshWindowsVersion(state.Updater.Status.Current);
@@ -106,6 +122,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
 app.Lifetime.ApplicationStopping.Register(() =>
 {
     Log.Info("Shutting down.");
+    tray?.Dispose();
     // Safety net: if anything hangs while closing, end the process anyway so updates can replace the files.
     new Thread(() => { Thread.Sleep(8000); Log.Warn("Shutdown took too long; forcing exit."); Environment.Exit(0); })
     { IsBackground = true }.Start();
