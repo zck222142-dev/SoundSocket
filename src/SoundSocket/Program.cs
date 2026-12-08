@@ -44,17 +44,42 @@ using (var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(1) })
         }
     }
 
-    // Only one SoundSocket at a time. If it's already running, just open its window.
+    // Only one SoundSocket at a time. If the same or a newer version is already running, just open
+    // its window. If an OLDER one is still running (an update didn't close it), close it and take over.
+    string? running = null;
     try
     {
         var ping = await probe.GetAsync(url + "api/ping");
         if (ping.IsSuccessStatusCode)
         {
-            if (!background) BrowserLauncher.Open(url);
-            return 0;
+            try
+            {
+                var info = await ping.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+                running = info.TryGetProperty("version", out var v) ? v.GetString() : null;
+            }
+            catch { }
+            var theirs = SoundSocket.Update.Updater.ParseVersion(running);
+            bool older = updated || theirs == null || theirs < SoundSocket.Update.Updater.CurrentVersion;
+            if (!older)
+            {
+                if (!background) BrowserLauncher.Open(url);
+                return 0;
+            }
+            Log.Info($"An older SoundSocket ({running ?? "unknown version"}) is still running. Closing it.");
+            try { await probe.PostAsync(url + "api/quit", null); } catch { }
+            for (int i = 0; i < 20; i++) // up to 10 seconds to close by itself
+            {
+                await Task.Delay(500);
+                try { if (!(await probe.GetAsync(url + "api/ping")).IsSuccessStatusCode) break; }
+                catch { break; }
+            }
         }
     }
     catch { /* not running */ }
+
+    // Right after an update, or when an old copy was found: make sure no old SoundSocket is left
+    // (it could still hold the audio devices or the web page port).
+    if (updated || running != null) Instances.CloseOthers();
 }
 
 Log.Info($"SoundSocket {SoundSocket.Update.Updater.CurrentVersion} starting{(updated ? " (just updated)" : "")}.");
@@ -85,7 +110,8 @@ app.Use(async (ctx, next) =>
 });
 
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// "no-cache": the window always checks for new files, so after an update it never shows the old version.
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache" });
 
 var state = new AppState(store, settings, BackendFactory.Create());
 Endpoints.Map(app, state, app.Lifetime);
@@ -124,7 +150,8 @@ app.Lifetime.ApplicationStopping.Register(() =>
     Log.Info("Shutting down.");
     tray?.Dispose();
     // Safety net: if anything hangs while closing, end the process anyway so updates can replace the files.
-    new Thread(() => { Thread.Sleep(8000); Log.Warn("Shutdown took too long; forcing exit."); Environment.Exit(0); })
+    // (Kill, not Environment.Exit: Exit waits for this same shutdown and can hang with it.)
+    new Thread(() => { Thread.Sleep(8000); Log.Warn("Shutdown took too long; forcing exit."); System.Diagnostics.Process.GetCurrentProcess().Kill(); })
     { IsBackground = true }.Start();
     state.Dispose();
 });

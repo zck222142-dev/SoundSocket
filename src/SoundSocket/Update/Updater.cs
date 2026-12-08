@@ -235,10 +235,13 @@ public sealed class Updater
                 // Wait for SoundSocket to close. If it hasn't after 20 seconds, close it by force.
                 $"tasklist /FI \"PID eq {pid}\" /NH 2>nul | find \" {pid} \" >nul || goto copy\r\n" +
                 "set /a n+=1\r\n" +
-                $"if %n% GEQ 20 taskkill /PID {pid} /F >nul 2>&1\r\n" +
+                $"if %n% GEQ 15 taskkill /PID {pid} /F >nul 2>&1\r\n" +
                 "ping 127.0.0.1 -n 2 >nul\r\n" + // 1 second pause (works without a visible window)
                 "goto wait\r\n" +
                 ":copy\r\n" +
+                // Any other SoundSocket still running would lock the files, so the old version stays.
+                "taskkill /IM SoundSocket.exe /F >nul 2>&1\r\n" +
+                "ping 127.0.0.1 -n 2 >nul\r\n" +
                 // Keep retrying for up to a minute if antivirus or Windows still holds a file.
                 $"robocopy \"{staging}\" \"{installDir}\" /E /R:60 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n" +
                 $"start \"\" \"{Path.Combine(installDir, exeName)}\" --updated\r\n");
