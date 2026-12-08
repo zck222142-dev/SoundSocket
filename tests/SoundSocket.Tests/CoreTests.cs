@@ -908,7 +908,7 @@ public class ExpertModeTests
 [TestClass]
 public class BugScrubTests
 {
-    private static (AppState State, string Path) NewState()
+    private static (SoundSocket.Api.AppState State, string Path) NewState()
     {
         var path = Path.Combine(Path.GetTempPath(), $"ss-scrub-{Guid.NewGuid():n}.json");
         var store = new SettingsStore(path);
