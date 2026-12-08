@@ -32,6 +32,10 @@ public sealed class AppSettings
 
     /// <summary>Windows: show the mic plug-in (the backup to VB-Cable) in Settings and node choices.</summary>
     public bool MicPluginEnabled { get; set; }
+
+    /// <summary>Snap nodes to the canvas grid when dragging.</summary>
+    public bool SnapToGrid { get; set; }
+    public int GridSize { get; set; } = 22;
 }
 
 public sealed class GraphConfig
@@ -79,11 +83,15 @@ public static class NodeTypes
     public const string Recorder = "recorder"; // writes a .wav file
     public const string MicSend = "micsend";   // "Send to Discord mic"
 
+    // Not audio: a sticky note on the canvas
+    public const string Note = "note";
+
     public static bool IsSource(string type) => type is Input or Loopback or App;
     public static bool IsEffect(string type) =>
         type is Gate or Eq or Compressor or Limiter or Denoise or Ducker or Stereo or Delay
             or Reverb or DeEsser or Pitch or Leveler or Modulation or Distortion or Gain or Spectrum;
     public static bool IsSink(string type) => type is Output or Recorder or MicSend;
+    public static bool IsNote(string type) => type == Note;
 
     /// <summary>Has a socket on the right (wires can start here).</summary>
     public static bool HasOutput(string type) => IsSource(type) || IsEffect(type);
@@ -104,6 +112,10 @@ public sealed class NodeConfig
     public double GainDb { get; set; }
     public bool Muted { get; set; }
     public bool Monitor { get; set; }
+    /// <summary>Paint color (CSS color like "#e53e3e"), or null for the normal look.</summary>
+    public string? Color { get; set; }
+    /// <summary>Notes only: the text.</summary>
+    public string? Text { get; set; }
     /// <summary>Effect pedals only: footswitch off = audio passes through untouched.</summary>
     public bool Bypass { get; set; }
     /// <summary>Effect pedals only: the pedal's settings (only the part matching its type is used).</summary>
@@ -117,6 +129,8 @@ public sealed class LinkConfig
     public string To { get; set; } = "";
     public double GainDb { get; set; }
     public bool Muted { get; set; }
+    /// <summary>Paint color for the wire, or null for the normal look.</summary>
+    public string? Color { get; set; }
     /// <summary>Which socket on the receiving node: null = the normal input, "side" = a Ducker's trigger.</summary>
     public string? ToPort { get; set; }
 }

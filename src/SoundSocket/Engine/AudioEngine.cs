@@ -408,7 +408,7 @@ public sealed class AudioEngine : IDisposable
     {
         static string Dev(string? id) => BackendFactory.IsDefault(id) ? "default" : id!;
         var parts = new List<string>();
-        foreach (var n in s.Graph.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal))
+        foreach (var n in s.Graph.Nodes.Where(n => !NodeTypes.IsNote(n.Type)).OrderBy(n => n.Id, StringComparer.Ordinal))
             parts.Add($"n:{n.Id}|{n.Type}|{(NodeTypes.IsEffect(n.Type) ? "" : Dev(n.DeviceId))}");
         foreach (var l in s.Graph.Links.OrderBy(l => l.Id, StringComparer.Ordinal))
             parts.Add($"l:{l.Id}|{l.From}>{l.To}|{l.ToPort}");

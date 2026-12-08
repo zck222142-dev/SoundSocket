@@ -29,6 +29,9 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
   - 🎚 **Gain / Mixer**: a volume knob; wire several sources in to mix them.
   - 📊 **Spectrum analyzer**: a live picture of your sound's frequencies.
 - **Big canvas**: drag the background to move around, scroll to zoom, ⤢ to fit everything.
+- **🖌 Paint**: color pedals and wires with a brush (bottom left of the canvas), and erase back to normal.
+- **📝 Notes**: sticky notes for writing on the canvas. They don't affect the audio.
+- **Snapping** (Settings → Canvas): pedals snap to the grid when you drag them.
 - **Recorder**: add a Recorder node, wire things into it, press Record. Saves `.wav` files.
 - **Audio monitoring** (optional): hear any source in your headphones with one button.
 - **Restart audio engine** button and hotkey. The engine also restarts by itself when a device is unplugged or plugged back in.

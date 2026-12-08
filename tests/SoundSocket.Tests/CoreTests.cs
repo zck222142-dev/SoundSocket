@@ -491,6 +491,31 @@ public class MorePedalTests
 }
 
 [TestClass]
+public class CanvasTests
+{
+    [TestMethod]
+    public void NotesAndPaintNeverRestartTheAudio()
+    {
+        var a = new AppSettings();
+        var b = SettingsStore.Clone(a);
+        b.Graph.Nodes.Add(new NodeConfig { Id = "n1", Type = NodeTypes.Note, Text = "remember to unmute" });
+        b.Graph.Nodes[0].Color = "#e53e3e";
+        Assert.AreEqual(AudioEngine.Topology(a), AudioEngine.Topology(b));
+    }
+
+    [TestMethod]
+    public void NotesCantBeWired()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "n1", Type = NodeTypes.Note });
+        s.Graph.Links.Add(new LinkConfig { From = "mic", To = "n1" });
+        s.Graph.Links.Add(new LinkConfig { From = "n1", To = "speakers" });
+        SettingsStore.Normalize(s);
+        Assert.AreEqual(0, s.Graph.Links.Count);
+    }
+}
+
+[TestClass]
 public class MiscTests
 {
     [TestMethod]

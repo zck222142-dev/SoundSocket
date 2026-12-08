@@ -170,6 +170,14 @@ public sealed class SettingsStore
         }
         s.Graph.Links = kept;
         if (s.Port is < 1024 or > 65535) s.Port = 8417;
+        if (s.GridSize is < 5 or > 200) s.GridSize = 22;
+        foreach (var n in s.Graph.Nodes)
+        {
+            if (n.Color is { Length: > 32 }) n.Color = null; // colors are short strings like "#e53e3e"
+            if (n.Text is { Length: > 5000 }) n.Text = n.Text[..5000];
+        }
+        foreach (var l in s.Graph.Links)
+            if (l.Color is { Length: > 32 }) l.Color = null;
         return s;
     }
 }

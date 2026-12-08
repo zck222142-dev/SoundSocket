@@ -190,6 +190,29 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .spectrum { width: 100%; height: 80px; display: block; background: #0d1117; border-radius: 6px; }
 .preset-row { display: flex; gap: 4px; flex-wrap: wrap; }
 
+/* Paint */
+.paint-ctl { position: absolute; left: 14px; bottom: 14px; display: flex; gap: 6px; align-items: center; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 4px; z-index: 5; cursor: default; }
+.paint-ctl button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; height: 28px; padding: 0 10px; cursor: pointer; }
+.paint-ctl button.on { background: #2c5282; border-color: var(--accent); }
+#paint-tools { display: flex; gap: 4px; align-items: center; }
+#paint-tools.hidden { display: none; }
+.swatch { width: 22px; height: 22px; min-width: 22px; padding: 0 !important; border-radius: 50% !important; border: 2px solid transparent !important; }
+.swatch.on { border-color: #fff !important; box-shadow: 0 0 0 2px var(--accent); }
+.canvas.painting, .canvas.painting * { cursor: crosshair !important; }
+.node.tinted { border-color: var(--tint); }
+.node.tinted .node-head { background: linear-gradient(90deg, color-mix(in srgb, var(--tint) 45%, transparent), color-mix(in srgb, var(--tint) 12%, transparent)) !important; }
+.wires path.selected { stroke: var(--accent) !important; }
+
+/* Notes */
+.node.note { width: 200px; background: color-mix(in srgb, var(--tint, #faf089) 60%, #fffbe0); color: #1a202c;
+  border-color: color-mix(in srgb, var(--tint, #faf089) 80%, #000); }
+.node.note .node-head { background: transparent !important; border-bottom: 1px solid rgba(0,0,0,.12); padding: 3px 4px 3px 8px; }
+.node.note .node-head .icon-btn { color: #4a5568; }
+.node.note textarea { width: 100%; min-height: 60px; resize: none; border: 0; outline: 0; background: transparent; color: inherit;
+  font: inherit; font-size: 13px; padding: 6px 8px 8px; overflow: hidden; }
+.node.note.selected { box-shadow: 0 0 0 2px var(--accent), 0 6px 20px rgba(0,0,0,.35); }
+
 /* Discord */
 .node.discord .node-head { background: linear-gradient(90deg, rgba(88,101,242,.35), transparent); }
 .node.micsend .node-head { background: linear-gradient(90deg, transparent, rgba(88,101,242,.35)); }

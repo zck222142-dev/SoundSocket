@@ -49,11 +49,14 @@
       <button class="add" data-type="output"><b>🎧 Output</b><small>Speakers, headphones, any output</small></button>
       <button class="add" data-type="recorder"><b>⏺ Recorder</b><small>Saves a .wav file</small></button>
       <button class="add" data-type="micsend" id="add-micsend"><b>🔌 Virtual mic</b><small>Discord (or any app) hears this as a mic</small></button>
+      <div class="group-label">Tools</div>
+      <button class="add" data-type="note"><b>📝 Note</b><small>A sticky note for writing on the canvas</small></button>
       <div class="help">
         Drag from a <span class="port-demo out"></span> dot to a <span class="port-demo in"></span> dot to connect.
         Chain pedals like a guitar rig: Mic → Gate → EQ → Output.<br>
         Click a wire to change its volume. <kbd>Delete</kbd> removes what's selected.<br>
-        Drag the background to move around. Scroll to zoom.
+        Drag the background to move around. Scroll to zoom.<br>
+        🖌 Paint (bottom left of the canvas) colors pedals and wires.
       </div>
     </aside>
 
@@ -61,6 +64,10 @@
       <div id="world">
         <svg id="wires" class="wires"></svg>
         <div id="nodes"></div>
+      </div>
+      <div class="paint-ctl" id="paint-ctl">
+        <button id="paint-toggle" title="Paint pedals and wires">🖌 Paint</button>
+        <span id="paint-tools" class="hidden"></span>
       </div>
       <div class="zoom-ctl">
         <button id="z-out" title="Zoom out">−</button>

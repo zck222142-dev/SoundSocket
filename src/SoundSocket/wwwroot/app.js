@@ -96,6 +96,22 @@ function setupCanvas() {
     zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
   }, { passive: false });
   c.addEventListener('mousedown', e => {
+    if (!paint.on || e.button !== 0 || e.target.closest('.paint-ctl, .zoom-ctl')) return;
+    e.preventDefault();
+    e.stopPropagation(); // don't drag, wire or select while painting
+    let changed = paintAt(e.clientX, e.clientY);
+    const move = ev => { if (paintAt(ev.clientX, ev.clientY)) changed = true; };
+    const up = () => {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+      if (changed) save();
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  }, true);
+  $('#paint-toggle').onclick = () => setPaint(!paint.on);
+
+  c.addEventListener('mousedown', e => {
     // Left-drag on empty space, or middle-drag anywhere, moves the view.
     if (!(e.button === 1 || (e.button === 0 && isBackground(e.target)))) return;
     e.preventDefault();
@@ -146,6 +162,7 @@ const TYPES = {
   output:     { label: 'Output',          icon: '🎧', kind: 'dst' },
   recorder:   { label: 'Recorder',        icon: '⏺', kind: 'dst' },
   micsend:    { label: 'Virtual mic',     icon: '🔌', kind: 'dst' },
+  note:       { label: 'Note',            icon: '📝', kind: 'note' },
 };
 const hasOut = type => !!TYPES[type] && TYPES[type].kind !== 'dst'; // socket on the right
 const hasIn = type => !!TYPES[type] && TYPES[type].kind !== 'src';  // socket on the left
@@ -293,6 +310,9 @@ function nodeEl(n) {
   });
   div.style.left = n.x + 'px';
   div.style.top = n.y + 'px';
+  if (n.color) { div.classList.add('tinted'); div.style.setProperty('--tint', n.color); }
+  div.addEventListener('mousedown', () => select('node', n.id));
+  if (t.kind === 'note') return noteEl(n, div);
 
   const title = el('span', { class: 'node-title', title: 'Double-click to rename' }, n.name || t.label);
   title.addEventListener('dblclick', () => {
@@ -357,7 +377,6 @@ function nodeEl(n) {
   if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: n.type === 'ducker' ? 'Main input: the sound to turn down (music, game…)' : 'Drop a wire here' }));
   if (n.type === 'ducker') div.append(el('div', { class: 'port in trig', title: 'Trigger: wire your mic here' }));
   if (hasOut(n.type)) div.append(el('div', { class: `port out ${t.kind === 'fx' ? 'fxport' : ''}`, title: 'Drag to a pedal or destination', onmousedown: e => startWire(e, n) }));
-  div.addEventListener('mousedown', () => select('node', n.id));
   return div;
 }
 
@@ -520,8 +539,8 @@ function addNode2(type, extra) {
   const same = S.graph.nodes.filter(n => n.type === type).length;
   const n = {
     id: uid(), type, name: t.label + (same ? ` ${same + 1}` : ''), deviceId: null,
-    x: Math.max(0, Math.round((-view.x + ({ src: 60, fx: 340, dst: 620 })[t.kind] * view.z) / view.z + Math.random() * 40)),
-    y: Math.max(0, Math.round((-view.y + 40 * view.z) / view.z + Math.random() * 260)),
+    x: snap(Math.max(0, Math.round((-view.x + ({ src: 60, fx: 340, dst: 620, note: 340 })[t.kind] * view.z) / view.z + Math.random() * 40))),
+    y: snap(Math.max(0, Math.round((-view.y + 40 * view.z) / view.z + Math.random() * 260))),
     gainDb: 0, muted: false, monitor: false, bypass: false, fx: defaultFx(),
     ...extra,
   };
@@ -558,13 +577,75 @@ function select(kind, id) {
   document.querySelectorAll('#wires path[data-link]').forEach(p => p.classList.toggle('selected', kind === 'link' && p.dataset.link === id));
 }
 
+/** Snap to the canvas dot grid when "Snap pedals to the grid" is on. */
+function snap(v) {
+  if (!S.snapToGrid) return v;
+  const g = S.gridSize || 22;
+  return Math.round(v / g) * g;
+}
+
+/** A sticky note: just text, no sockets, no audio. */
+function noteEl(n, div) {
+  const head = el('div', { class: 'node-head' },
+    el('span', { class: 'node-title' }, '📝'),
+    el('button', { class: 'icon-btn', title: 'Remove note', onclick: e => { e.stopPropagation(); removeNode(n.id); } }, '✕'));
+  head.addEventListener('mousedown', e => startDrag(e, n, div));
+  const area = el('textarea', { placeholder: 'Write a note…', spellcheck: 'true' });
+  area.value = n.text || '';
+  const grow = () => { area.style.height = 'auto'; area.style.height = Math.max(60, area.scrollHeight) + 'px'; drawWires(); };
+  area.addEventListener('input', () => { n.text = area.value; grow(); save(); });
+  setTimeout(grow, 0);
+  div.append(head, area);
+  return div;
+}
+
+// ---------- Paint tool ----------
+const PAINT_COLORS = ['#e53e3e', '#dd6b20', '#d69e2e', '#38a169', '#319795', '#3182ce', '#805ad5', '#d53f8c', '#a0aec0'];
+const paint = { on: false, color: PAINT_COLORS[5] };
+
+function setPaint(on) {
+  paint.on = on;
+  $('#canvas').classList.toggle('painting', on);
+  $('#paint-toggle').classList.toggle('on', on);
+  $('#paint-toggle').textContent = on ? '✓ Done' : '🖌 Paint';
+  const tools = $('#paint-tools');
+  tools.classList.toggle('hidden', !on);
+  if (on) renderPaintTools();
+}
+function renderPaintTools() {
+  const tools = $('#paint-tools');
+  tools.innerHTML = '';
+  for (const c of PAINT_COLORS)
+    tools.append(el('button', { class: `swatch ${paint.color === c ? 'on' : ''}`, style: `background:${c}`, title: 'Paint with this color',
+      onclick: () => { paint.color = c; renderPaintTools(); } }));
+  tools.append(el('button', { class: `${paint.color === null ? 'on' : ''}`, title: 'Eraser: back to the normal look',
+    onclick: () => { paint.color = null; renderPaintTools(); } }, '⌫ Eraser'));
+}
+/** Paints whatever pedal, note or wire is under the brush. Returns true if something changed. */
+function paintAt(cx, cy) {
+  const target = document.elementFromPoint(cx, cy);
+  if (!target) return false;
+  const nodeDiv = target.closest('.node');
+  if (nodeDiv) {
+    const n = nodeById(nodeDiv.dataset.id);
+    if (n && (n.color || null) !== paint.color) { n.color = paint.color; refreshNode(n.id); return true; }
+    return false;
+  }
+  const id = target.getAttribute && target.getAttribute('data-link');
+  if (id) {
+    const l = linkById(id);
+    if (l && (l.color || null) !== paint.color) { l.color = paint.color; drawWires(); return true; }
+  }
+  return false;
+}
+
 function startDrag(e, n, div) {
   if (e.button !== 0 || e.target.closest('button')) return;
   e.preventDefault();
   const sx = e.clientX, sy = e.clientY, ox = n.x, oy = n.y;
   const move = ev => {
-    n.x = Math.max(0, Math.round(ox + (ev.clientX - sx) / view.z));
-    n.y = Math.max(0, Math.round(oy + (ev.clientY - sy) / view.z));
+    n.x = snap(Math.max(0, Math.round(ox + (ev.clientX - sx) / view.z)));
+    n.y = snap(Math.max(0, Math.round(oy + (ev.clientY - sy) / view.z)));
     div.style.left = n.x + 'px';
     div.style.top = n.y + 'px';
     drawWires();
@@ -594,7 +675,8 @@ function drawWires() {
     if (!a || !b) continue;
     const d = pathD(portPos(a, true), portPos(b, false, l.toPort));
     const p = svgEl('path', { d, 'data-link': l.id, class: `${l.toPort === 'side' ? 'side' : ''} ${l.muted ? 'muted' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}` });
-    const hit = svgEl('path', { d, class: 'hit' });
+    if (l.color) p.style.stroke = l.color;
+    const hit = svgEl('path', { d, class: 'hit', 'data-link': l.id });
     hit.addEventListener('mousedown', e => { e.stopPropagation(); select('link', l.id); openSide('link', l.id); });
     svg.append(p, hit);
   }
@@ -911,6 +993,9 @@ function normCombo(s) {
 }
 
 function renderSettings(body) {
+  body.append(section('Canvas', null, null,
+    check('Snap pedals to the grid when dragging', S, 'snapToGrid')));
+
   body.append(section('General', null, null,
     check('Start SoundSocket when I log in', S, 'autoStart'),
     check('…and keep the window closed (runs in the background)', S, 'startInBackground'),
@@ -1257,6 +1342,7 @@ async function init() {
   document.addEventListener('keydown', async e => {
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
     if (typing) return;
+    if (e.key === 'Escape' && paint.on) { setPaint(false); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel) {
       e.preventDefault();
       if (sel.kind === 'node') removeNode(sel.id); else removeLink(sel.id);
