@@ -19,13 +19,16 @@ public static class Db
 /// </summary>
 public sealed class Biquad
 {
+    /// <summary>First-order low/high cut (used to build 6, 18 dB/oct slopes).</summary>
+    public const string LowPass1 = "lowpass1", HighPass1 = "highpass1";
+
     private double _b0 = 1, _b1, _b2, _a1, _a2;
     private double _z1L, _z2L, _z1R, _z2R;
 
     public void Set(string type, double freq, double q, double gainDb, double fs = AudioFormat.SampleRate)
     {
         freq = Math.Clamp(freq, 10, fs * 0.45);
-        q = Math.Clamp(q, 0.1, 20);
+        q = Math.Clamp(q, 0.1, 40);
         double a = Math.Pow(10, gainDb / 40.0);
         double w0 = 2 * Math.PI * freq / fs;
         double cos = Math.Cos(w0), sin = Math.Sin(w0);
@@ -59,6 +62,23 @@ public sealed class Biquad
                 b0 = (1 + cos) / 2; b1 = -(1 + cos); b2 = (1 + cos) / 2;
                 a0 = 1 + alpha; a1 = -2 * cos; a2 = 1 - alpha;
                 break;
+            case EqBandTypes.Notch:
+                b0 = 1; b1 = -2 * cos; b2 = 1;
+                a0 = 1 + alpha; a1 = -2 * cos; a2 = 1 - alpha;
+                break;
+            case EqBandTypes.BandPass: // 0 dB at the center
+                b0 = alpha; b1 = 0; b2 = -alpha;
+                a0 = 1 + alpha; a1 = -2 * cos; a2 = 1 - alpha;
+                break;
+            case LowPass1:
+            case HighPass1:
+            {
+                // First-order (6 dB/oct) sections, bilinear transform.
+                double k = Math.Tan(w0 / 2);
+                if (type == LowPass1) { b0 = k; b1 = k; } else { b0 = 1; b1 = -1; }
+                b2 = 0; a0 = k + 1; a1 = k - 1; a2 = 0;
+                break;
+            }
             default: // peak
                 b0 = 1 + alpha * a; b1 = -2 * cos; b2 = 1 - alpha * a;
                 a0 = 1 + alpha / a; a1 = -2 * cos; a2 = 1 - alpha / a;
@@ -90,6 +110,24 @@ public sealed class Biquad
         _z1R = Math.Abs(z1R) < 1e-20 ? 0 : z1R; _z2R = Math.Abs(z2R) < 1e-20 ? 0 : z2R;
     }
 
+    /// <summary>Filters only the left (0) or right (1) channel; the other is left alone.</summary>
+    public void ProcessChannel(Span<float> x, int ch)
+    {
+        double b0 = _b0, b1 = _b1, b2 = _b2, a1 = _a1, a2 = _a2;
+        double z1 = ch == 0 ? _z1L : _z1R, z2 = ch == 0 ? _z2L : _z2R;
+        for (int i = ch; i < x.Length; i += 2)
+        {
+            double input = x[i];
+            double output = b0 * input + z1;
+            z1 = b1 * input - a1 * output + z2;
+            z2 = b2 * input - a2 * output;
+            x[i] = (float)output;
+        }
+        if (Math.Abs(z1) < 1e-20) z1 = 0;
+        if (Math.Abs(z2) < 1e-20) z2 = 0;
+        if (ch == 0) { _z1L = z1; _z2L = z2; } else { _z1R = z1; _z2R = z2; }
+    }
+
     /// <summary>Gain of the filter at a frequency (used by tests and the EQ curve).</summary>
     public double MagnitudeAt(double freq, double fs = AudioFormat.SampleRate)
     {
@@ -102,37 +140,33 @@ public sealed class Biquad
     }
 }
 
-public sealed class Equalizer
+/// <summary>
+/// A short delay line (lookahead): the gate/compressor decides from the "live" sound while
+/// the sound you hear comes a few milliseconds later, so it can react before a word starts.
+/// </summary>
+internal sealed class Lookahead
 {
-    private Biquad[] _filters = [];
-    private bool[] _on = [];
-    private int _count;
+    private readonly float[] _buf = new float[(int)(0.011 * AudioFormat.SampleRate) * 2];
+    private int _pos, _frames;
 
-    public void Update(EqConfig cfg)
+    public int Frames => _frames;
+
+    public void Set(double ms)
     {
-        var bands = cfg.Bands;
-        if (_filters.Length < bands.Count)
-        {
-            var f = new Biquad[bands.Count];
-            for (int i = 0; i < f.Length; i++) f[i] = i < _filters.Length ? _filters[i] : new Biquad();
-            var on = new bool[bands.Count];
-            _on = on; _filters = f;
-        }
-        for (int i = 0; i < bands.Count; i++)
-        {
-            var b = bands[i];
-            _filters[i].Set(b.Type, b.Freq, b.Q, b.GainDb);
-            // Peak/shelf at 0 dB does nothing, so skip it to save CPU.
-            bool needsWork = b.Type is EqBandTypes.HighPass or EqBandTypes.LowPass || Math.Abs(b.GainDb) > 0.01;
-            _on[i] = b.Enabled && needsWork;
-        }
-        _count = bands.Count;
+        int f = (int)Math.Round(Math.Clamp(ms, 0, 10) * 0.001 * AudioFormat.SampleRate);
+        if (f != _frames) { Array.Clear(_buf); _pos = 0; _frames = f; }
     }
 
-    public void Process(Span<float> x)
+    /// <summary>Puts in one frame, gives back the frame from Frames ago.</summary>
+    public void Swap(ref float l, ref float r)
     {
-        for (int i = 0; i < _count; i++)
-            if (_on[i]) _filters[i].Process(x);
+        if (_frames == 0) return;
+        int len = _frames * 2;
+        float ol = _buf[_pos], or = _buf[_pos + 1];
+        _buf[_pos] = l; _buf[_pos + 1] = r;
+        _pos += 2;
+        if (_pos >= len) _pos = 0;
+        l = ol; r = or;
     }
 }
 
@@ -143,27 +177,60 @@ public sealed class NoiseGate
     private int _holdSamples, _holdLeft;
     private float _env, _gain;
     private bool _open;
+    // Expert
+    private readonly Biquad _lowCut = new(), _highCut = new();
+    private bool _useLowCut, _useHighCut;
+    private readonly Lookahead _look = new();
+    private float[] _detect = new float[1024];
+    private float _meterPeak;
 
     public NoiseGate() => Update(new GateConfig());
 
     public void Update(GateConfig c)
     {
+        bool x = c.Expert;
         _openThr = Db.ToGain(c.ThresholdDb);
-        _closeThr = Db.ToGain(c.ThresholdDb - 4); // a little hysteresis so it doesn't chatter
+        _closeThr = Db.ToGain(c.ThresholdDb - (x ? c.HysteresisDb : 4)); // hysteresis so it doesn't chatter
         _floor = c.RangeDb <= -80 ? 0f : Db.ToGain(c.RangeDb);
         _attack = Db.TimeCoef(Math.Max(0.1, c.AttackMs));
         _release = Db.TimeCoef(Math.Max(1, c.ReleaseMs));
         _envRelease = Db.TimeCoef(10);
         _holdSamples = (int)(Math.Max(0, c.HoldMs) * 0.001 * AudioFormat.SampleRate);
+        _useLowCut = x && c.SidechainLowCutHz > 0;
+        _useHighCut = x && c.SidechainHighCutHz > 0;
+        if (_useLowCut) _lowCut.Set(EqBandTypes.HighPass, c.SidechainLowCutHz, 0.707, 0);
+        if (_useHighCut) _highCut.Set(EqBandTypes.LowPass, c.SidechainHighCutHz, 0.707, 0);
+        _look.Set(x ? c.LookaheadMs : 0);
     }
 
     public bool IsOpen => _open;
 
+    /// <summary>For the expert view: loudest level since last asked (dB), and whether it's open.</summary>
+    public (float InDb, bool Open, float GainDb) ReadMeter()
+    {
+        float p = _meterPeak;
+        _meterPeak = 0;
+        return ((float)Db.FromGain(p), _open, (float)Db.FromGain(_gain));
+    }
+
     public void Process(Span<float> x)
     {
+        // What the gate listens to: the sound, optionally with bass/hiss filtered out.
+        ReadOnlySpan<float> det = x;
+        if (_useLowCut || _useHighCut)
+        {
+            if (_detect.Length < x.Length) _detect = new float[x.Length];
+            var d = _detect.AsSpan(0, x.Length);
+            x.CopyTo(d);
+            if (_useLowCut) _lowCut.Process(d);
+            if (_useHighCut) _highCut.Process(d);
+            det = d;
+        }
+
         for (int i = 0; i + 1 < x.Length; i += 2)
         {
-            float level = Math.Max(Math.Abs(x[i]), Math.Abs(x[i + 1]));
+            float level = Math.Max(Math.Abs(det[i]), Math.Abs(det[i + 1]));
+            if (level > _meterPeak) _meterPeak = level;
             _env = level > _env ? level : _env * _envRelease + level * (1 - _envRelease);
 
             if (_env >= _openThr) { _open = true; _holdLeft = _holdSamples; }
@@ -177,8 +244,10 @@ public sealed class NoiseGate
             float coef = target > _gain ? _attack : _release;
             _gain = target + (_gain - target) * coef;
 
-            x[i] *= _gain;
-            x[i + 1] *= _gain;
+            float l = x[i], r = x[i + 1];
+            _look.Swap(ref l, ref r);
+            x[i] = l * _gain;
+            x[i + 1] = r * _gain;
         }
     }
 }
@@ -186,37 +255,98 @@ public sealed class NoiseGate
 /// <summary>Compressor: turns down loud parts so the volume is more even.</summary>
 public sealed class Compressor
 {
-    private double _thrDb, _ratio, _makeup;
+    private double _thrDb, _ratio, _makeup, _knee, _mix = 1;
     private float _attack, _release;
     private float _env;
+    private bool _rms;
+    // Expert
+    private readonly Biquad _scFilter = new();
+    private bool _useSc;
+    private readonly Lookahead _look = new();
+    private float[] _detect = new float[1024];
+    private float _meterIn;
+    private double _meterGr;
 
     public Compressor() => Update(new CompressorConfig());
 
     public void Update(CompressorConfig c)
     {
+        bool x = c.Expert;
         _thrDb = c.ThresholdDb;
         _ratio = Math.Max(1, c.Ratio);
-        _makeup = c.MakeupDb;
+        _knee = x ? Math.Max(0, c.KneeDb) : 0;
+        _rms = x && c.Detection == CompressorDetection.Rms;
+        _mix = x ? Math.Clamp(c.Mix, 0, 1) : 1;
+        // Auto makeup: brings back about half of what's taken off at full level.
+        _makeup = c.MakeupDb + (x && c.AutoMakeup ? -_thrDb * (1 - 1 / _ratio) / 2 : 0);
         _attack = Db.TimeCoef(Math.Max(0.1, c.AttackMs));
         _release = Db.TimeCoef(Math.Max(1, c.ReleaseMs));
+        _useSc = x && c.SidechainLowCutHz > 0;
+        if (_useSc) _scFilter.Set(EqBandTypes.HighPass, c.SidechainLowCutHz, 0.707, 0);
+        _look.Set(x ? c.LookaheadMs : 0);
+    }
+
+    /// <summary>How much it turns down at a given input level (dB). Soft knee if set.</summary>
+    internal static double GainReduction(double inDb, double thrDb, double ratio, double knee)
+    {
+        double slope = 1 - 1 / Math.Max(1, ratio);
+        double over = inDb - thrDb;
+        if (knee <= 0) return over > 0 ? over * slope : 0;
+        if (2 * over < -knee) return 0;
+        if (2 * over > knee) return over * slope;
+        double t = over + knee / 2;
+        return slope * t * t / (2 * knee);
+    }
+
+    /// <summary>For the expert view: loudest input since last asked, and the most it turned down (dB).</summary>
+    public (float InDb, float GrDb) ReadMeter()
+    {
+        var r = ((float)Db.FromGain(_meterIn), (float)_meterGr);
+        _meterIn = 0;
+        _meterGr = 0;
+        return r;
     }
 
     public void Process(Span<float> x)
     {
-        double slope = 1 - 1 / _ratio;
+        ReadOnlySpan<float> det = x;
+        if (_useSc)
+        {
+            if (_detect.Length < x.Length) _detect = new float[x.Length];
+            var d = _detect.AsSpan(0, x.Length);
+            x.CopyTo(d);
+            _scFilter.Process(d);
+            det = d;
+        }
+        float dryAmt = (float)(1 - _mix);
         for (int i = 0; i + 1 < x.Length; i += 2)
         {
-            float level = Math.Max(Math.Abs(x[i]), Math.Abs(x[i + 1]));
-            float coef = level > _env ? _attack : _release;
-            _env = level + (_env - level) * coef;
+            float level = Math.Max(Math.Abs(det[i]), Math.Abs(det[i + 1]));
+            if (level > _meterIn) _meterIn = level;
+            double envDb;
+            if (_rms)
+            {
+                float sq = 0.5f * (det[i] * det[i] + det[i + 1] * det[i + 1]);
+                float coef = sq > _env ? _attack : _release;
+                _env = sq + (_env - sq) * coef;
+                envDb = 10 * Math.Log10(_env + 1e-20);
+            }
+            else
+            {
+                float coef = level > _env ? _attack : _release;
+                _env = level + (_env - level) * coef;
+                envDb = Db.FromGain(_env);
+            }
 
-            double envDb = Db.FromGain(_env);
-            double over = envDb - _thrDb;
-            double grDb = over > 0 ? over * slope : 0;
+            double grDb = GainReduction(envDb, _thrDb, _ratio, _knee);
+            if (grDb > _meterGr) _meterGr = grDb;
             float g = (float)Math.Pow(10, (_makeup - grDb) / 20.0);
 
-            x[i] *= g;
-            x[i + 1] *= g;
+            float l = x[i], r = x[i + 1];
+            _look.Swap(ref l, ref r);
+            float k = (float)_mix * g + dryAmt;
+            x[i] = l * k;
+            x[i + 1] = r * k;
         }
     }
 }
@@ -557,6 +687,7 @@ public sealed class PedalProcessor
     private readonly SpectrumTap? _spectrum;
     private readonly SmoothGain? _switch;
     private readonly SmoothGain? _fader;
+    private readonly SpectrumTap? _eqBefore, _eqAfter;
 
     public PedalProcessor(string type)
     {
@@ -564,7 +695,7 @@ public sealed class PedalProcessor
         switch (type)
         {
             case NodeTypes.Gate: _gate = new NoiseGate(); break;
-            case NodeTypes.Eq: _eq = new Equalizer(); break;
+            case NodeTypes.Eq: _eq = new Equalizer(); _eqBefore = new SpectrumTap(); _eqAfter = new SpectrumTap(); break;
             case NodeTypes.Compressor: _comp = new Compressor(); break;
             case NodeTypes.Limiter: _limiter = new Limiter(); break;
             case NodeTypes.Denoise: _denoise = new NoiseSuppressor(); break;
@@ -610,13 +741,30 @@ public sealed class PedalProcessor
     /// <summary>Spectrum analyzer pedals: the current picture (dB per band). Null for other pedals.</summary>
     public float[]? ReadSpectrum() => _spectrum?.Read();
 
+    /// <summary>EQ pedals: the sound's frequencies before and after the EQ, and each band's current gain.</summary>
+    public (float[] Before, float[] After, double[] Gains)? ReadEqView(int bands)
+    {
+        if (_eq == null || _eqBefore == null || _eqAfter == null) return null;
+        return (_eqBefore.Read(bands, 20, 20000), _eqAfter.Read(bands, 20, 20000), _eq.CurrentGains());
+    }
+
+    /// <summary>Compressor and gate: live level for the expert view. Null for other pedals.</summary>
+    public object? ReadMeter()
+    {
+        if (_comp != null) { var (i, g) = _comp.ReadMeter(); return new { inDb = i, grDb = g }; }
+        if (_gate != null) { var (i, o, g) = _gate.ReadMeter(); return new { inDb = i, open = o, gainDb = g }; }
+        return null;
+    }
+
     /// <summary>Ducker only: the trigger audio for the next block.</summary>
     public void SetSidechain(ReadOnlySpan<float> side) => _ducker?.SetSidechain(side);
 
     public void Process(Span<float> x)
     {
         _gate?.Process(x);
+        _eqBefore?.Process(x);
         _eq?.Process(x);
+        _eqAfter?.Process(x);
         _comp?.Process(x);
         _limiter?.Process(x);
         _denoise?.Process(x);

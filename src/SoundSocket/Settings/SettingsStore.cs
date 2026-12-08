@@ -118,6 +118,38 @@ public sealed class SettingsStore
         }
     }
 
+    /// <summary>Keeps expert settings in safe ranges.</summary>
+    private static void NormalizeExpert(FxConfig f)
+    {
+        var eq = f.Eq;
+        eq.Bands ??= [];
+        if (eq.Bands.Count > EqConfig.MaxBands) eq.Bands = eq.Bands.Take(EqConfig.MaxBands).ToList();
+        eq.OutputDb = Math.Clamp(eq.OutputDb, -24, 24);
+        foreach (var b in eq.Bands)
+        {
+            if (!EqBandTypes.All.Contains(b.Type)) b.Type = EqBandTypes.Peak;
+            if (!EqBand.Slopes.Contains(b.Slope)) b.Slope = 12;
+            if (!EqChannels.All.Contains(b.Channel)) b.Channel = EqChannels.Stereo;
+            b.Freq = Math.Clamp(b.Freq, 10, 22000);
+            b.Q = Math.Clamp(b.Q, 0.1, 30);
+            b.GainDb = Math.Clamp(b.GainDb, -30, 30);
+            b.ThresholdDb = Math.Clamp(b.ThresholdDb, -80, 0);
+            b.AttackMs = Math.Clamp(b.AttackMs, 0.5, 500);
+            b.ReleaseMs = Math.Clamp(b.ReleaseMs, 5, 3000);
+        }
+        var c = f.Compressor;
+        if (c.Detection is not (CompressorDetection.Peak or CompressorDetection.Rms)) c.Detection = CompressorDetection.Peak;
+        c.KneeDb = Math.Clamp(c.KneeDb, 0, 24);
+        c.SidechainLowCutHz = Math.Clamp(c.SidechainLowCutHz, 0, 1000);
+        c.LookaheadMs = Math.Clamp(c.LookaheadMs, 0, 10);
+        c.Mix = Math.Clamp(c.Mix, 0, 1);
+        var g = f.Gate;
+        g.HysteresisDb = Math.Clamp(g.HysteresisDb, 0, 20);
+        g.SidechainLowCutHz = Math.Clamp(g.SidechainLowCutHz, 0, 2000);
+        g.SidechainHighCutHz = g.SidechainHighCutHz <= 0 ? 0 : Math.Clamp(g.SidechainHighCutHz, 500, 20000);
+        g.LookaheadMs = Math.Clamp(g.LookaheadMs, 0, 10);
+    }
+
     public static AppSettings Clone(AppSettings s) =>
         JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(s, Json), Json)!;
 
@@ -154,6 +186,7 @@ public sealed class SettingsStore
             n.Fx.Switch ??= new SwitchConfig();
             n.Fx.Switch.Mode ??= SwitchModes.Toggle;
             if (n.Type == NodeTypes.Soundboard) n.Clips ??= [];
+            NormalizeExpert(n.Fx);
             n.Fx.Fader ??= new FaderConfig();
             n.Fx.Fader.Level = Math.Clamp(n.Fx.Fader.Level, 0, 1);
             n.Fx.Fader.LastLevel = Math.Clamp(n.Fx.Fader.LastLevel, 0, 1);

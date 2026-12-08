@@ -422,6 +422,22 @@ public sealed class AudioEngine : IDisposable
         return d;
     }
 
+    /// <summary>EQ editor: frequencies before/after one EQ pedal and its bands' current gains.</summary>
+    public (float[] Before, float[] After, double[] Gains)? ReadEqView(string nodeId, int bands)
+    {
+        EffectRt? fx;
+        lock (_lock) fx = _effects.FirstOrDefault(e => e.Node.Id == nodeId);
+        return fx?.Pedal.ReadEqView(bands);
+    }
+
+    /// <summary>Expert compressor/gate view: live level of one pedal.</summary>
+    public object? ReadPedalMeter(string nodeId)
+    {
+        EffectRt? fx;
+        lock (_lock) fx = _effects.FirstOrDefault(e => e.Node.Id == nodeId);
+        return fx?.Pedal.ReadMeter();
+    }
+
     internal static string Topology(AppSettings s)
     {
         static string Dev(string? id) => BackendFactory.IsDefault(id) ? "default" : id!;

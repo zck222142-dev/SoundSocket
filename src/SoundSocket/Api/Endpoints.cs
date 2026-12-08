@@ -68,6 +68,13 @@ public static class Endpoints
         api.MapGet("/meters", () => Results.Json(state.Engine.ReadMeters()));
 
         api.MapGet("/spectrum", () => Results.Json(state.Engine.ReadSpectra()));
+        // Expert views (polled only while they're open)
+        api.MapGet("/pedal/{id}/eq", (string id, int? bands) =>
+        {
+            var v = state.Engine.ReadEqView(id, Math.Clamp(bands ?? 120, 16, 240));
+            return v is { } x ? Results.Json(new { before = x.Before, after = x.After, gains = x.Gains }) : Results.Json(new { });
+        });
+        api.MapGet("/pedal/{id}/meter", (string id) => Results.Json(state.Engine.ReadPedalMeter(id) ?? new { }));
 
         api.MapPost("/engine/restart", () => Results.Json(new { message = state.RunAction(HotkeyActions.Restart, null) }));
 

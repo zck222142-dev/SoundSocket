@@ -347,11 +347,26 @@ public sealed class GateConfig
     public double ReleaseMs { get; set; } = 150;
     /// <summary>How quiet "closed" is. -80 = basically silent.</summary>
     public double RangeDb { get; set; } = -80;
+
+    // ---- Expert mode (ignored when Expert is off) ----
+    public bool Expert { get; set; }
+    /// <summary>How far below the threshold it has to drop before closing (stops chattering).</summary>
+    public double HysteresisDb { get; set; } = 4;
+    /// <summary>The gate only listens above this (0 = off). Stops low rumble from opening it.</summary>
+    public double SidechainLowCutHz { get; set; }
+    /// <summary>The gate only listens below this (0 = off). Stops hiss from opening it.</summary>
+    public double SidechainHighCutHz { get; set; }
+    /// <summary>Opens a little early so the start of words isn't cut (adds this much delay).</summary>
+    public double LookaheadMs { get; set; }
 }
 
 public sealed class EqConfig
 {
     public bool Enabled { get; set; }
+    /// <summary>Expert mode: the graph editor, plus slopes, channels, dynamic bands, solo and output gain.</summary>
+    public bool Expert { get; set; }
+    public double OutputDb { get; set; }
+    public const int MaxBands = 24;
     public List<EqBand> Bands { get; set; } =
     [
         new() { Type = EqBandTypes.HighPass, Freq = 80, Q = 0.707, Enabled = false },
@@ -370,6 +385,18 @@ public static class EqBandTypes
     public const string HighShelf = "highshelf";
     public const string LowPass = "lowpass";
     public const string HighPass = "highpass";
+    public const string Notch = "notch";
+    public const string BandPass = "bandpass";
+
+    public static readonly string[] All = [Peak, LowShelf, HighShelf, LowPass, HighPass, Notch, BandPass];
+    public static bool IsCut(string t) => t is LowPass or HighPass;
+}
+
+/// <summary>Which part of the stereo sound an EQ band changes.</summary>
+public static class EqChannels
+{
+    public const string Stereo = "stereo", Left = "left", Right = "right", Mid = "mid", Side = "side";
+    public static readonly string[] All = [Stereo, Left, Right, Mid, Side];
 }
 
 public sealed class EqBand
@@ -379,6 +406,20 @@ public sealed class EqBand
     public double GainDb { get; set; }
     public double Q { get; set; } = 1;
     public bool Enabled { get; set; } = true;
+
+    // ---- Expert mode ----
+    /// <summary>Low/high cut steepness in dB per octave: 6, 12, 18, 24, 36 or 48.</summary>
+    public int Slope { get; set; } = 12;
+    public string Channel { get; set; } = EqChannels.Stereo;
+    /// <summary>Dynamic band: only moves toward its gain while this frequency range is louder than the threshold.</summary>
+    public bool Dynamic { get; set; }
+    public double ThresholdDb { get; set; } = -30;
+    public double AttackMs { get; set; } = 10;
+    public double ReleaseMs { get; set; } = 150;
+    /// <summary>Listen to just this band's frequencies.</summary>
+    public bool Solo { get; set; }
+
+    public static readonly int[] Slopes = [6, 12, 18, 24, 36, 48];
 }
 
 public sealed class CompressorConfig
@@ -389,6 +430,24 @@ public sealed class CompressorConfig
     public double AttackMs { get; set; } = 10;
     public double ReleaseMs { get; set; } = 150;
     public double MakeupDb { get; set; }
+
+    // ---- Expert mode (ignored when Expert is off) ----
+    public bool Expert { get; set; }
+    /// <summary>Soft knee width: 0 = hard. Wider = gentler start.</summary>
+    public double KneeDb { get; set; }
+    /// <summary>"peak" reacts to every peak; "rms" follows average loudness (smoother).</summary>
+    public string Detection { get; set; } = CompressorDetection.Peak;
+    /// <summary>Ignore bass below this when deciding how much to compress (0 = off).</summary>
+    public double SidechainLowCutHz { get; set; }
+    public double LookaheadMs { get; set; }
+    /// <summary>0..1: blend of untouched and compressed sound ("parallel compression").</summary>
+    public double Mix { get; set; } = 1;
+    public bool AutoMakeup { get; set; }
+}
+
+public static class CompressorDetection
+{
+    public const string Peak = "peak", Rms = "rms";
 }
 
 public sealed class HotkeyBinding

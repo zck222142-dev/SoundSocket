@@ -424,8 +424,12 @@ public sealed class SpectrumTap
     }
 
     /// <summary>Levels (dB) in 40 bands from 30 Hz to 18 kHz. Called from the web thread.</summary>
-    public float[] Read()
+    public float[] Read() => Read(Bands, 30, 18000);
+
+    /// <summary>Levels (dB) in any number of bands spaced evenly (by octave) between two frequencies.</summary>
+    public float[] Read(int bandCount, double loHz, double hiHz)
     {
+        int Bands = bandCount;
         int n = Size;
         var re = new double[n];
         var im = new double[n];
@@ -438,7 +442,7 @@ public sealed class SpectrumTap
         Fft.Transform(re, im, false);
 
         var bands = new float[Bands];
-        double lo = Math.Log(30), hi = Math.Log(18000);
+        double lo = Math.Log(loHz), hi = Math.Log(hiHz);
         for (int b = 0; b < Bands; b++)
         {
             double f1 = Math.Exp(lo + (hi - lo) * b / Bands), f2 = Math.Exp(lo + (hi - lo) * (b + 1) / Bands);
