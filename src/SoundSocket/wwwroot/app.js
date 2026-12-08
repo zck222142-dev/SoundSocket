@@ -1352,9 +1352,22 @@ async function checkForUpdates() {
   await pollState();
   if (side && side.kind === 'settings') renderSide();
   if (u.error) notify('Couldn\'t check for updates', u.error, [], 'warn');
-  else if (u.available) notify(`Update available: v${u.latest}`, 'A new version of SoundSocket is ready.', [
-    { label: 'Later' }, { label: 'Update now', primary: true, onClick: applyUpdate }]);
+  else if (u.available) tellUpdate(u.latest, true);
   else notify('You\'re up to date', `SoundSocket v${u.current} is the newest version.`, [], 'ok');
+}
+
+/**
+ * One "Update available" card per version, whether the update was found by itself or by "Check now".
+ * A manual check shows it again only if you closed the card.
+ */
+let updateCard = null, toldUpdateVersion = null;
+function tellUpdate(version, manual) {
+  if (updateCard && updateCard.isConnected && updateCard.dataset.version === version) return;
+  if (!manual && toldUpdateVersion === version) return;
+  toldUpdateVersion = version;
+  updateCard = notify(`Update available: v${version}`, 'A new version of SoundSocket is ready.', [
+    { label: 'Later' }, { label: 'Update now', primary: true, onClick: applyUpdate }]);
+  updateCard.dataset.version = version;
 }
 
 async function applyUpdate() {
@@ -1408,11 +1421,7 @@ async function pollState() {
   }
 
   // Tell people once when SoundSocket finds an update by itself
-  if (ST.update.available && !pollState.toldUpdate) {
-    pollState.toldUpdate = true;
-    notify(`Update available: v${ST.update.latest}`, 'A new version of SoundSocket is ready.', [
-      { label: 'Later' }, { label: 'Update now', primary: true, onClick: applyUpdate }]);
-  }
+  if (ST.update.available) tellUpdate(ST.update.latest, false);
 
   const ub = $('#btn-update');
   ub.classList.toggle('hidden', !ST.update.available);
