@@ -516,6 +516,36 @@ public class CanvasTests
 }
 
 [TestClass]
+public class SwitchFaderTests
+{
+    [TestMethod]
+    public void SwitchFadesOutAndBackWithoutJumps()
+    {
+        var g = new SmoothGain();
+        g.UpdateSwitch(new SwitchConfig { On = false, FadeMs = 15 });
+        var x = Enumerable.Repeat(0.5f, 4800).ToArray(); // 50 ms
+        g.Process(x);
+        Assert.AreEqual(0f, x[^1], 1e-4f, "silent after the fade");
+        for (int i = 2; i < x.Length; i += 2) Assert.IsTrue(Math.Abs(x[i] - x[i - 2]) < 0.05f, "no sudden jump (click)");
+
+        g.UpdateSwitch(new SwitchConfig { On = true, FadeMs = 15 });
+        var y = Enumerable.Repeat(0.5f, 4800).ToArray();
+        g.Process(y);
+        Assert.AreEqual(0.5f, y[^1], 1e-4f, "back to full");
+    }
+
+    [TestMethod]
+    public void FaderHalfWayIsQuieterThanHalfVolume()
+    {
+        var g = new SmoothGain();
+        g.UpdateFader(new FaderConfig { Level = 0.5, GlideMs = 10 });
+        var x = Enumerable.Repeat(1f, 9600).ToArray();
+        g.Process(x);
+        Assert.AreEqual(0.25f, x[^1], 1e-3f); // squared curve: 50% fader ≈ -12 dB
+    }
+}
+
+[TestClass]
 public class MiscTests
 {
     [TestMethod]

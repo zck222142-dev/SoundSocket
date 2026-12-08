@@ -77,6 +77,8 @@ public static class NodeTypes
     public const string Distortion = "distortion"; // overdrive / fuzz / bitcrusher / radio
     public const string Gain = "gain";         // gain / mixer
     public const string Spectrum = "spectrum"; // spectrum analyzer (passes audio through)
+    public const string Switch = "switch";     // on/off switch (hotkey toggles)
+    public const string Fader = "fader";       // slider 0–100% (hotkeys move it)
 
     // Destinations (wire in only)
     public const string Output = "output";     // speakers / headphones / any output
@@ -89,7 +91,8 @@ public static class NodeTypes
     public static bool IsSource(string type) => type is Input or Loopback or App;
     public static bool IsEffect(string type) =>
         type is Gate or Eq or Compressor or Limiter or Denoise or Ducker or Stereo or Delay
-            or Reverb or DeEsser or Pitch or Leveler or Modulation or Distortion or Gain or Spectrum;
+            or Reverb or DeEsser or Pitch or Leveler or Modulation or Distortion or Gain or Spectrum
+            or Switch or Fader;
     public static bool IsSink(string type) => type is Output or Recorder or MicSend;
     public static bool IsNote(string type) => type == Note;
 
@@ -157,6 +160,28 @@ public sealed class FxConfig
     public ModulationConfig Modulation { get; set; } = new();
     public DistortionConfig Distortion { get; set; } = new();
     public GainConfig Gain { get; set; } = new();
+    public SwitchConfig Switch { get; set; } = new();
+    public FaderConfig Fader { get; set; } = new();
+}
+
+public sealed class SwitchConfig
+{
+    /// <summary>On = audio passes through. Off = silent.</summary>
+    public bool On { get; set; } = true;
+    /// <summary>Fade time when switching, so there's no click.</summary>
+    public double FadeMs { get; set; } = 15;
+}
+
+public sealed class FaderConfig
+{
+    /// <summary>0..1 (0% to 100%).</summary>
+    public double Level { get; set; } = 1;
+    /// <summary>Where "toggle" returns to when coming back from silent.</summary>
+    public double LastLevel { get; set; } = 1;
+    /// <summary>How much one "up"/"down" hotkey press moves it (0..1).</summary>
+    public double Step { get; set; } = 0.1;
+    /// <summary>How long it takes to glide to a new level.</summary>
+    public double GlideMs { get; set; } = 150;
 }
 
 public sealed class ReverbConfig
@@ -354,4 +379,7 @@ public static class HotkeyActions
     public const string ToggleMonitor = "monitor";  // target = node id
     public const string ToggleLink = "link";        // target = link id
     public const string ToggleBypass = "bypass";    // target = pedal node id
+    public const string ToggleSwitch = "switch";    // target = switch pedal (or slider: silent/back)
+    public const string FaderUp = "faderup";        // target = slider pedal
+    public const string FaderDown = "faderdown";    // target = slider pedal
 }

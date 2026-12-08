@@ -452,3 +452,46 @@ public sealed class SpectrumTap
         return bands;
     }
 }
+
+/// <summary>
+/// Switch and Slider pedals: a volume that glides smoothly to its target (so switching never clicks).
+/// Switch: target is 100% or 0%. Slider: target is the fader level (with a natural-feeling curve).
+/// </summary>
+public sealed class SmoothGain
+{
+    private float _target = 1, _current = 1, _coef;
+
+    public void UpdateSwitch(SwitchConfig c)
+    {
+        _target = c.On ? 1f : 0f;
+        _coef = Db.TimeCoef(Math.Clamp(c.FadeMs, 1, 2000) / 4); // ~fully there after FadeMs
+    }
+
+    public void UpdateFader(FaderConfig c)
+    {
+        double level = Math.Clamp(c.Level, 0, 1);
+        // Squared curve: the fader feels even to the ear (half way ≈ -12 dB, not -6 dB).
+        _target = (float)(level * level);
+        _coef = Db.TimeCoef(Math.Clamp(c.GlideMs, 1, 5000) / 4);
+    }
+
+    public float Current => _current;
+
+    public void Process(Span<float> x)
+    {
+        if (_current == _target)
+        {
+            if (_target == 1f) return;
+            if (_target == 0f) { x.Clear(); return; }
+            for (int i = 0; i < x.Length; i++) x[i] *= _target;
+            return;
+        }
+        for (int i = 0; i + 1 < x.Length; i += 2)
+        {
+            _current = _target + (_current - _target) * _coef;
+            if (Math.Abs(_current - _target) < 1e-4f) _current = _target;
+            x[i] *= _current;
+            x[i + 1] *= _current;
+        }
+    }
+}

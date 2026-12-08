@@ -158,6 +158,8 @@ const TYPES = {
   modulation: { label: 'Chorus / Flanger / Phaser', icon: '🌀', kind: 'fx' },
   distortion: { label: 'Distortion',      icon: '🔥', kind: 'fx' },
   gain:       { label: 'Gain / Mixer',    icon: '🎚', kind: 'fx' },
+  switch:     { label: 'Switch',          icon: '🔀', kind: 'fx' },
+  fader:      { label: 'Slider',          icon: '🎛', kind: 'fx' },
   spectrum:   { label: 'Spectrum analyzer', icon: '📊', kind: 'fx' },
   output:     { label: 'Output',          icon: '🎧', kind: 'dst' },
   recorder:   { label: 'Recorder',        icon: '⏺', kind: 'dst' },
@@ -172,6 +174,9 @@ const ACTIONS = {
   mute:    'Mute/unmute a node',
   monitor: 'Monitor on/off for a node',
   bypass:  'Pedal on/bypass',
+  switch:  'Switch on/off (Slider: silent/back)',
+  faderup: 'Slider up a step',
+  faderdown: 'Slider down a step',
   link:    'Mute/unmute a wire',
 };
 const BAND_TYPES = { highpass: 'Low cut', lowshelf: 'Low shelf', peak: 'Peak', highshelf: 'High shelf', lowpass: 'High cut' };
@@ -263,6 +268,8 @@ function defaultFx() {
     modulation: { mode: 'chorus', rateHz: 0.8, depth: 0.5, mix: 0.5, feedback: 0.3 },
     distortion: { mode: 'overdrive', driveDb: 12, toneHz: 6000, levelDb: -6, mix: 1, bits: 8, downsample: 4 },
     gain: { gainDb: 0, invertPhase: false },
+    switch: { on: true, fadeMs: 15 },
+    fader: { level: 1, lastLevel: 1, step: 0.1, glideMs: 150 },
   };
 }
 function defaultBands() {
@@ -438,6 +445,27 @@ function pedalControls(n) {
       el('input', { type: 'checkbox', checked: f.delay.delayOnly, onchange: e => { f.delay.delayOnly = e.target.checked; save(); syncSide(n); } }),
       'Delay only (to sync with video)'));
 
+  if (n.type === 'switch') {
+    const on = f.switch.on;
+    kids.push(
+      el('button', { class: `bigswitch ${on ? '' : 'off'}`, title: 'Click or press the hotkey to switch',
+        onclick: e => { e.stopPropagation(); f.switch.on = !f.switch.on; save(); refreshNode(n.id); syncSide(n); } },
+        on ? 'ON' : 'OFF', el('small', {}, on ? 'audio passes through' : 'silent')),
+      hotkeyField('Hotkey', 'switch', n));
+  }
+  if (n.type === 'fader') {
+    const pct = el('span', { class: 'pct' }, fmtPct(f.fader.level));
+    kids.push(
+      el('div', { class: 'fader-big' },
+        el('input', { type: 'range', min: 0, max: 1, step: 0.01, value: f.fader.level, title: 'Drag, or use the hotkeys',
+          oninput: e => { f.fader.level = +e.target.value; if (f.fader.level > 0.001) f.fader.lastLevel = f.fader.level; pct.textContent = fmtPct(f.fader.level); save(); syncSide(n); } }),
+        pct),
+      hotkeyField('Up', 'faderup', n),
+      hotkeyField('Down', 'faderdown', n),
+      hotkeyField('Silent/back', 'switch', n));
+  }
+
+  const isSwitchLike = n.type === 'switch' || n.type === 'fader';
   const led = el('span', { class: `led ${n.bypass ? '' : 'on'}` });
   const label = el('span', { class: 'label' }, n.bypass ? 'Bypassed' : 'On');
   const sw = el('button', { class: 'footswitch', title: 'Footswitch: on / bypass' });
@@ -450,11 +478,41 @@ function pedalControls(n) {
     save();
     syncSide(n);
   };
-  const foot = el('div', { class: 'foot' }, sw, led, label);
+  const foot = isSwitchLike ? el('div', { class: 'foot' }, el('span', { class: 'label' })) : el('div', { class: 'foot' }, sw, led, label);
   if (S.monitorEnabled) foot.append(toggleBtn('Monitor', '', n.monitor, v => n.monitor = v));
   foot.append(el('button', { class: 'toggle', onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Edit'));
   kids.push(foot);
   return kids;
+}
+
+/**
+ * A box on a pedal: click it, press keys, and that becomes the hotkey for this pedal's action.
+ * It's the same list as Settings → Hotkeys. ✕ removes it.
+ */
+function hotkeyField(label, action, n) {
+  const binding = S.hotkeys.find(h => h.action === action && h.target === n.id);
+  const input = el('input', { type: 'text', readonly: true, value: binding ? binding.keys : '',
+    placeholder: 'click, then press keys', title: 'Click here, then press the key combo (Esc to cancel)' });
+  input.addEventListener('mousedown', e => e.stopPropagation());
+  input.addEventListener('keydown', e => {
+    e.preventDefault();
+    if (e.key === 'Escape') { input.blur(); return; }
+    const c = comboFromEvent(e);
+    if (!c) return;
+    let b = S.hotkeys.find(h => h.action === action && h.target === n.id);
+    if (!b) { b = { keys: c, action, target: n.id }; S.hotkeys.push(b); } else b.keys = c;
+    input.value = c;
+    input.blur();
+    save();
+    toast(`${c} → ${n.name}: ${ACTIONS[action]}`);
+  });
+  const clear = el('button', { class: 'icon-btn', title: 'Remove this hotkey', onclick: e => {
+    e.stopPropagation();
+    S.hotkeys = S.hotkeys.filter(h => !(h.action === action && h.target === n.id));
+    input.value = '';
+    save();
+  } }, '✕');
+  return el('div', { class: 'hk-field' }, el('span', {}, label), input, clear);
 }
 
 function knob(label, n, obj, key, min, max, step, fmt) {
@@ -522,7 +580,8 @@ function toggleBtn(label, cls, on, set) {
   return b;
 }
 
-function addNode(type) {
+/** Adds a node. at = canvas position from a drag-and-drop; without it, a free spot in the middle of the view. */
+function addNode(type, at) {
   if ((type === 'app' || type === 'discord') && !D.supportsAppCapture) {
     toast(D.isWindows
       ? (type === 'discord'
@@ -531,22 +590,62 @@ function addNode(type) {
       : 'Capturing one app isn\'t available on this system.');
     return;
   }
-  if (type === 'discord') return addNode2('app', { name: 'Discord', deviceId: 'discord' });
-  return addNode2(type, {});
+  if (type === 'discord') return addNode2('app', { name: 'Discord', deviceId: 'discord' }, at);
+  return addNode2(type, {}, at);
 }
-function addNode2(type, extra) {
+
+/** Size a node of this kind usually takes up (for finding room for it). */
+const nodeSize = type => TYPES[type] && TYPES[type].kind === 'note' ? { w: 200, h: 110 } : { w: NODE_W, h: 190 };
+
+/** True if a node at (x, y) would overlap an existing one. */
+function spotTaken(x, y, size) {
+  const pad = 16;
+  return S.graph.nodes.some(o => {
+    const d = document.querySelector(`.node[data-id="${o.id}"]`);
+    const ow = d ? d.offsetWidth : NODE_W, oh = d ? d.offsetHeight : 190;
+    return x < o.x + ow + pad && x + size.w + pad > o.x && y < o.y + oh + pad && y + size.h + pad > o.y;
+  });
+}
+
+/** Nearest free spot to (x, y), searching outward in a spiral. */
+function freeSpot(x, y, size) {
+  const step = 40;
+  for (let ring = 0; ring < 30; ring++) {
+    for (let dx = -ring; dx <= ring; dx++)
+      for (let dy = -ring; dy <= ring; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue; // only the edge of this ring
+        const px = Math.max(0, x + dx * step), py = Math.max(0, y + dy * step);
+        if (!spotTaken(px, py, size)) return { x: px, y: py };
+      }
+  }
+  return { x, y };
+}
+
+function addNode2(type, extra, at) {
   const t = TYPES[type];
   const same = S.graph.nodes.filter(n => n.type === type).length;
   const n = {
     id: uid(), type, name: t.label + (same ? ` ${same + 1}` : ''), deviceId: null,
-    x: snap(Math.max(0, Math.round((-view.x + ({ src: 60, fx: 340, dst: 620, note: 340 })[t.kind] * view.z) / view.z + Math.random() * 40))),
-    y: snap(Math.max(0, Math.round((-view.y + 40 * view.z) / view.z + Math.random() * 260))),
+    x: 0, y: 0,
     gainDb: 0, muted: false, monitor: false, bypass: false, fx: defaultFx(),
     ...extra,
   };
   if (type === 'micsend') {
     if (D.isWindows && D.vbCable) n.deviceId = 'vbcable'; // simplest choice when it's there
     n.name = micsendName(n);
+  }
+  const size = nodeSize(type);
+  if (at) {
+    // dropped: put the node's top-left so the mouse is over its header
+    n.x = snap(Math.max(0, Math.round(at.x - 40)));
+    n.y = snap(Math.max(0, Math.round(at.y - 15)));
+  } else {
+    // clicked: middle of what you're looking at, in a free spot
+    const r = $('#canvas').getBoundingClientRect();
+    const mid = toWorld(r.left + r.width / 2, r.top + r.height / 2);
+    const spot = freeSpot(Math.round(mid.x - size.w / 2), Math.round(mid.y - size.h / 2), size);
+    n.x = snap(spot.x);
+    n.y = snap(spot.y);
   }
   S.graph.nodes.push(n);
   save();
@@ -597,6 +696,49 @@ function noteEl(n, div) {
   setTimeout(grow, 0);
   div.append(head, area);
   return div;
+}
+
+// ---------- Adding nodes: click a button, or drag it onto the canvas ----------
+function setupPalette() {
+  document.querySelectorAll('.add').forEach(btn => {
+    let dragged = false;
+    btn.addEventListener('click', e => {
+      if (dragged) { dragged = false; return; } // that was a drag, not a click
+      addNode(btn.dataset.type);
+    });
+    btn.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      const sx = e.clientX, sy = e.clientY;
+      let ghost = null;
+      const move = ev => {
+        if (!ghost && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 6) return;
+        if (!ghost) {
+          dragged = true;
+          ghost = el('div', { class: 'drag-ghost' }, btn.querySelector('b').textContent);
+          document.body.append(ghost);
+          document.body.classList.add('dragging-node');
+        }
+        ghost.style.left = ev.clientX + 'px';
+        ghost.style.top = ev.clientY + 'px';
+        const over = document.elementFromPoint(ev.clientX, ev.clientY);
+        ghost.classList.toggle('ok', !!(over && over.closest('#canvas') && !over.closest('.zoom-ctl, .paint-ctl')));
+      };
+      const up = ev => {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        if (!ghost) return;
+        ghost.remove();
+        document.body.classList.remove('dragging-node');
+        const over = document.elementFromPoint(ev.clientX, ev.clientY);
+        if (over && over.closest('#canvas') && !over.closest('.zoom-ctl, .paint-ctl'))
+          addNode(btn.dataset.type, toWorld(ev.clientX, ev.clientY));
+        // the browser fires a click after this mouseup; "dragged" makes the click do nothing
+        setTimeout(() => { dragged = false; }, 0);
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+  });
 }
 
 // ---------- Paint tool ----------
@@ -935,6 +1077,27 @@ function renderFx(body, n) {
       check('Flip phase (fixes some mics that cancel out)', g, 'invertPhase')));
   }
 
+  if (n.type === 'switch') {
+    const w = f.switch;
+    body.append(section('Switch', null, null,
+      el('div', { class: 'note' }, 'Audio passes through while it\'s ON. One press of the hotkey turns it OFF (silent), the next press turns it back ON. It fades quickly, so there\'s no click.'),
+      check('On (audio passes through)', w, 'on'),
+      slider('Fade time', w, 'fadeMs', 1, 500, 1, fmtMs),
+      hotkeyField('Hotkey', 'switch', n)));
+  }
+
+  if (n.type === 'fader') {
+    const fd = f.fader;
+    body.append(section('Slider', null, null,
+      el('div', { class: 'note' }, 'A volume fader from 0% to 100%. The Up/Down hotkeys move it one step; Silent/back jumps to 0% and back to where it was. It glides smoothly between levels.'),
+      slider('Level', fd, 'level', 0, 1, 0.01, fmtPct),
+      slider('Step per press', fd, 'step', 0.01, 0.5, 0.01, fmtPct),
+      slider('Glide time', fd, 'glideMs', 1, 2000, 1, fmtMs),
+      hotkeyField('Up', 'faderup', n),
+      hotkeyField('Down', 'faderdown', n),
+      hotkeyField('Silent/back', 'switch', n)));
+  }
+
   if (n.type === 'spectrum') {
     body.append(section('Spectrum analyzer', null, null,
       el('div', { class: 'note' }, 'Shows how loud each frequency is, from deep bass on the left to treble on the right. Handy for setting the EQ. Audio passes through unchanged.')));
@@ -1018,7 +1181,9 @@ function renderSettings(body) {
   const hk = el('div', {});
   const targets = action => action === 'link'
     ? S.graph.links.map(l => ({ id: l.id, name: `${(nodeById(l.from) || {}).name} → ${(nodeById(l.to) || {}).name}` }))
-    : S.graph.nodes.filter(n => action === 'monitor' ? hasOut(n.type) : action === 'bypass' ? TYPES[n.type].kind === 'fx' : true)
+    : S.graph.nodes.filter(n => action === 'monitor' ? hasOut(n.type) : action === 'bypass' ? TYPES[n.type].kind === 'fx'
+        : action === 'switch' ? (n.type === 'switch' || n.type === 'fader')
+        : (action === 'faderup' || action === 'faderdown') ? n.type === 'fader' : TYPES[n.type].kind !== 'note')
         .map(n => ({ id: n.id, name: n.name }));
   S.hotkeys.forEach((b, i) => {
     const keys = el('input', { type: 'text', value: b.keys, readonly: true, title: 'Click, then press the keys', placeholder: 'Click, then press keys' });
@@ -1032,7 +1197,7 @@ function renderSettings(body) {
       ...Object.entries(ACTIONS).map(([k, v]) => el('option', { value: k, selected: k === b.action }, v)));
     const row = el('div', { class: 'hk' }, keys, act,
       el('button', { class: 'icon-btn', title: 'Remove', onclick: () => { S.hotkeys.splice(i, 1); save(); renderSide(); } }, '✕'));
-    if (['mute', 'monitor', 'link', 'bypass'].includes(b.action)) {
+    if (['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown'].includes(b.action)) {
       row.append(el('select', { class: 'target', onchange: e => { b.target = e.target.value || null; save(); } },
         el('option', { value: '' }, '— pick one —'),
         ...targets(b.action).map(t => el('option', { value: t.id, selected: t.id === b.target }, t.name))));
@@ -1330,7 +1495,7 @@ async function init() {
   if (renamed) save();
   renderNodes();
 
-  document.querySelectorAll('.add').forEach(b => b.addEventListener('click', () => addNode(b.dataset.type)));
+  setupPalette();
   $('#btn-restart').onclick = async () => { toast((await api('/engine/restart', 'POST')).message); setTimeout(pollState, 500); };
   $('#btn-record').onclick = async () => { toast((await api('/action', 'POST', { action: 'record' })).message); pollState(); };
   $('#btn-settings').onclick = () => side && side.kind === 'settings' ? closeSide() : openSide('settings');

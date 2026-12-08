@@ -111,6 +111,9 @@ public sealed class AppState : IDisposable
             case HotkeyActions.ToggleMonitor:
             case HotkeyActions.ToggleLink:
             case HotkeyActions.ToggleBypass:
+            case HotkeyActions.ToggleSwitch:
+            case HotkeyActions.FaderUp:
+            case HotkeyActions.FaderDown:
                 var s = Settings;
                 if (action == HotkeyActions.ToggleLink)
                 {
@@ -122,6 +125,31 @@ public sealed class AppState : IDisposable
                 }
                 var node = s.Graph.Nodes.FirstOrDefault(n => n.Id == target);
                 if (node == null) return "That node doesn't exist anymore.";
+                if (action == HotkeyActions.ToggleSwitch && node.Type == NodeTypes.Switch)
+                {
+                    node.Fx.Switch.On = !node.Fx.Switch.On;
+                    Update(s);
+                    return $"{node.Name}: {(node.Fx.Switch.On ? "on (audio passes)" : "off (silent)")}";
+                }
+                if (node.Type == NodeTypes.Fader && action is HotkeyActions.ToggleSwitch or HotkeyActions.FaderUp or HotkeyActions.FaderDown)
+                {
+                    var f = node.Fx.Fader;
+                    if (action == HotkeyActions.ToggleSwitch)
+                    {
+                        if (f.Level > 0.001) { f.LastLevel = f.Level; f.Level = 0; }
+                        else f.Level = f.LastLevel > 0.001 ? f.LastLevel : 1;
+                    }
+                    else
+                    {
+                        double step = Math.Clamp(f.Step, 0.01, 1) * (action == HotkeyActions.FaderUp ? 1 : -1);
+                        f.Level = Math.Round(Math.Clamp(f.Level + step, 0, 1), 3);
+                        if (f.Level > 0.001) f.LastLevel = f.Level;
+                    }
+                    Update(s);
+                    return $"{node.Name}: {Math.Round(f.Level * 100)}%";
+                }
+                if (action is HotkeyActions.ToggleSwitch or HotkeyActions.FaderUp or HotkeyActions.FaderDown)
+                    return "That hotkey needs a Switch or Slider pedal.";
                 if (action == HotkeyActions.ToggleBypass)
                 {
                     if (!NodeTypes.IsEffect(node.Type)) return "That isn't a pedal.";

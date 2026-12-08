@@ -1,6 +1,6 @@
 # SoundSocket
 
-Send any audio anywhere on your PC. SoundSocket takes sound from any input (a mic, everything playing on a speaker, or a single app) and sends it to any output, with 16 effect pedals (noise suppression, gate, EQ, compressor, reverb, voice changer, distortion and more) you plug in between them like a guitar rig.
+Send any audio anywhere on your PC. SoundSocket takes sound from any input (a mic, everything playing on a speaker, or a single app) and sends it to any output, with 18 effect pedals (noise suppression, gate, EQ, compressor, reverb, voice changer, distortion and more) you plug in between them like a guitar rig.
 
 It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's own audio systems. You don't need to install any drivers.
 
@@ -28,6 +28,8 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
   - 🔥 **Distortion**: overdrive, fuzz, bitcrusher and radio/walkie-talkie.
   - 🎚 **Gain / Mixer**: a volume knob; wire several sources in to mix them.
   - 📊 **Spectrum analyzer**: a live picture of your sound's frequencies.
+  - 🔀 **Switch**: one hotkey press cuts the audio, the next brings it back (fades, so no clicks).
+  - 🎛 **Slider**: a 0–100% fader with hotkeys for up, down and silent/back.
 - **Big canvas**: drag the background to move around, scroll to zoom, ⤢ to fit everything.
 - **🖌 Paint**: color pedals and wires with a brush (bottom left of the canvas), and erase back to normal.
 - **📝 Notes**: sticky notes for writing on the canvas. They don't affect the audio.
@@ -59,7 +61,7 @@ The window is a page that SoundSocket serves only on your own PC (`http://127.0.
 
 ## Using it
 
-1. Click a source on the left (for example **Mic / Input**) and a destination (for example **Output**).
+1. Click a source on the left (for example **Mic / Input**) and a destination (for example **Output**), or drag them onto the canvas where you want them.
 2. Pick the device in each node's dropdown.
 3. Drag from the teal dot on the source to the destination.
 4. To add effects, drop pedals from the left panel between them: drag source → pedal → pedal → destination. Turn the knobs right on the pedal, click **Edit** for every setting, and press the footswitch to bypass it. Click a wire to change its volume.

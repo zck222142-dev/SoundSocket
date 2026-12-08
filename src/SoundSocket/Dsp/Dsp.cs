@@ -555,6 +555,8 @@ public sealed class PedalProcessor
     private readonly Distortion? _distortion;
     private readonly GainPedal? _gain;
     private readonly SpectrumTap? _spectrum;
+    private readonly SmoothGain? _switch;
+    private readonly SmoothGain? _fader;
 
     public PedalProcessor(string type)
     {
@@ -577,6 +579,8 @@ public sealed class PedalProcessor
             case NodeTypes.Distortion: _distortion = new Distortion(); break;
             case NodeTypes.Gain: _gain = new GainPedal(); break;
             case NodeTypes.Spectrum: _spectrum = new SpectrumTap(); break;
+            case NodeTypes.Switch: _switch = new SmoothGain(); break;
+            case NodeTypes.Fader: _fader = new SmoothGain(); break;
         }
     }
 
@@ -599,6 +603,8 @@ public sealed class PedalProcessor
         _modulation?.Update(cfg.Modulation);
         _distortion?.Update(cfg.Distortion);
         _gain?.Update(cfg.Gain);
+        _switch?.UpdateSwitch(cfg.Switch);
+        _fader?.UpdateFader(cfg.Fader);
     }
 
     /// <summary>Spectrum analyzer pedals: the current picture (dB per band). Null for other pedals.</summary>
@@ -625,6 +631,8 @@ public sealed class PedalProcessor
         _distortion?.Process(x);
         _gain?.Process(x);
         _spectrum?.Process(x);
+        _switch?.Process(x);
+        _fader?.Process(x);
     }
 }
 

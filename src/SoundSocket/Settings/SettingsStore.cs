@@ -148,6 +148,10 @@ public sealed class SettingsStore
             n.Fx.Modulation ??= new ModulationConfig();
             n.Fx.Distortion ??= new DistortionConfig();
             n.Fx.Gain ??= new GainConfig();
+            n.Fx.Switch ??= new SwitchConfig();
+            n.Fx.Fader ??= new FaderConfig();
+            n.Fx.Fader.Level = Math.Clamp(n.Fx.Fader.Level, 0, 1);
+            n.Fx.Fader.LastLevel = Math.Clamp(n.Fx.Fader.LastLevel, 0, 1);
             n.Name ??= "";
         }
         MigrateOldEffects(s.Graph);
