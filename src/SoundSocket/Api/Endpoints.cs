@@ -64,6 +64,8 @@ public static class Endpoints
 
         api.MapGet("/meters", () => Results.Json(state.Engine.ReadMeters()));
 
+        api.MapGet("/spectrum", () => Results.Json(state.Engine.ReadSpectra()));
+
         api.MapPost("/engine/restart", () => Results.Json(new { message = state.RunAction(HotkeyActions.Restart, null) }));
 
         api.MapPost("/action", (ActionRequest r) => Results.Json(new { message = state.RunAction(r.Action, r.Target) }));

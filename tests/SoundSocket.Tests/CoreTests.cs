@@ -366,6 +366,131 @@ public class MicPluginTests
 }
 
 [TestClass]
+public class MorePedalTests
+{
+    private static float[] Sine(double hz, double amp, int frames)
+    {
+        var x = new float[frames * 2];
+        for (int i = 0; i < frames; i++) x[2 * i] = x[2 * i + 1] = (float)(amp * Math.Sin(2 * Math.PI * hz * i / 48000));
+        return x;
+    }
+    private static double RmsDb(ReadOnlySpan<float> x)
+    {
+        double s = 0; foreach (var v in x) s += v * v;
+        return 10 * Math.Log10(s / Math.Max(1, x.Length) + 1e-20);
+    }
+
+    [TestMethod]
+    public void ReverbLeavesATail()
+    {
+        var r = new Reverb();
+        r.Update(new ReverbConfig { RoomSize = 0.8, Mix = 0.5 });
+        var x = new float[48000 * 2];
+        x[0] = x[1] = 1f;
+        r.Process(x);
+        Assert.IsTrue(RmsDb(x.AsSpan(48000 / 5 * 2, 48000 / 5 * 2)) > -80, "tail after 200 ms");
+        Assert.IsTrue(x.All(float.IsFinite));
+    }
+
+    [TestMethod]
+    public void DeEsserTurnsDownSssButNotVoice()
+    {
+        var d = new DeEsser();
+        d.Update(new DeEsserConfig { FreqHz = 6000, ThresholdDb = -30, AmountDb = -12 });
+        var sss = Sine(9000, 0.3, 24000);
+        double before = RmsDb(sss);
+        d.Process(sss);
+        Assert.IsTrue(RmsDb(sss.AsSpan(24000)) < before - 4);
+
+        var d2 = new DeEsser();
+        d2.Update(new DeEsserConfig { FreqHz = 6000, ThresholdDb = -30, AmountDb = -12 });
+        var voice = Sine(300, 0.3, 24000);
+        before = RmsDb(voice);
+        d2.Process(voice);
+        Assert.AreEqual(before, RmsDb(voice.AsSpan(24000)), 0.5);
+    }
+
+    [TestMethod]
+    public void PitchShifterMovesThePitch()
+    {
+        var p = new PitchShifter();
+        p.Update(new PitchConfig { Semitones = 12 });
+        var x = Sine(440, 0.5, 48000);
+        p.Process(x);
+        int crossings = 0;
+        for (int i = 4800; i + 1 < 48000; i++) if (x[2 * i] < 0 && x[2 * (i + 1)] >= 0) crossings++;
+        double hz = crossings / (43200 / 48000.0);
+        Assert.AreEqual(880, hz, 880 * 0.06, $"got {hz:F0} Hz");
+    }
+
+    [TestMethod]
+    public void LevelerBoostsQuietAudio()
+    {
+        var l = new Leveler();
+        l.Update(new LevelerConfig { TargetDb = -18, MaxBoostDb = 12, SpeedMs = 300 });
+        var x = Sine(300, 0.02, 48000 * 4); // about -37 dB
+        double before = RmsDb(x);
+        l.Process(x);
+        Assert.IsTrue(RmsDb(x.AsSpan(48000 * 6)) > before + 9);
+    }
+
+    [TestMethod]
+    public void ModulationModesStayFinite()
+    {
+        foreach (var mode in new[] { ModulationModes.Chorus, ModulationModes.Flanger, ModulationModes.Phaser })
+        {
+            var m = new Modulation();
+            m.Update(new ModulationConfig { Mode = mode, Depth = 1, Feedback = 0.9, Mix = 1 });
+            var x = Sine(440, 0.5, 48000);
+            m.Process(x);
+            Assert.IsTrue(x.All(float.IsFinite) && x.Max(Math.Abs) < 4, mode);
+            Assert.IsTrue(RmsDb(x) > -40, mode);
+        }
+    }
+
+    [TestMethod]
+    public void DistortionModes()
+    {
+        var d = new Distortion();
+        d.Update(new DistortionConfig { Mode = DistortionModes.Overdrive, DriveDb = 30, LevelDb = -6, ToneHz = 20000, Mix = 1 });
+        var x = Sine(200, 0.9, 4800);
+        d.Process(x);
+        Assert.IsTrue(x.Max(Math.Abs) < 0.6f); // tanh ≤ 1, times -6 dB
+
+        var b = new Distortion();
+        b.Update(new DistortionConfig { Mode = DistortionModes.Bitcrush, Bits = 3, Downsample = 1, LevelDb = 0, Mix = 1 });
+        var y = Sine(200, 0.9, 4800);
+        b.Process(y);
+        Assert.IsTrue(y.Distinct().Count() <= 7, "3 bits = only a few levels");
+    }
+
+    [TestMethod]
+    public void GainPedalScales()
+    {
+        var g = new GainPedal();
+        g.Update(new GainConfig { GainDb = -6.0206 });
+        var x = new[] { 1f, -1f };
+        g.Process(x);
+        Assert.AreEqual(0.5f, x[0], 1e-3);
+        g.Update(new GainConfig { InvertPhase = true });
+        g.Process(x);
+        Assert.AreEqual(-0.5f, x[0], 1e-3);
+    }
+
+    [TestMethod]
+    public void SpectrumFindsTheTone()
+    {
+        var s = new SpectrumTap();
+        s.Process(Sine(1000, 0.5, SpectrumTap.Size));
+        var bands = s.Read();
+        int loud = Array.IndexOf(bands, bands.Max());
+        double lo = Math.Log(30), hi = Math.Log(18000);
+        double f1 = Math.Exp(lo + (hi - lo) * loud / SpectrumTap.Bands), f2 = Math.Exp(lo + (hi - lo) * (loud + 1) / SpectrumTap.Bands);
+        Assert.IsTrue(f1 <= 1000 && 1000 <= f2 * 1.05, $"loudest band {f1:F0}-{f2:F0} Hz");
+    }
+}
+
+[TestClass]
 public class MiscTests
 {
     [TestMethod]

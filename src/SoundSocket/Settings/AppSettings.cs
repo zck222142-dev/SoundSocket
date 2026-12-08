@@ -65,6 +65,14 @@ public static class NodeTypes
     public const string Ducker = "ducker";     // lowers its input while the trigger input is loud
     public const string Stereo = "stereo";     // mono / swap / pan / width
     public const string Delay = "delay";       // echo, or a plain delay for syncing
+    public const string Reverb = "reverb";
+    public const string DeEsser = "deesser";
+    public const string Pitch = "pitch";       // pitch shifter / voice changer
+    public const string Leveler = "leveler";   // auto-gain
+    public const string Modulation = "modulation"; // chorus / flanger / phaser
+    public const string Distortion = "distortion"; // overdrive / fuzz / bitcrusher / radio
+    public const string Gain = "gain";         // gain / mixer
+    public const string Spectrum = "spectrum"; // spectrum analyzer (passes audio through)
 
     // Destinations (wire in only)
     public const string Output = "output";     // speakers / headphones / any output
@@ -73,7 +81,8 @@ public static class NodeTypes
 
     public static bool IsSource(string type) => type is Input or Loopback or App;
     public static bool IsEffect(string type) =>
-        type is Gate or Eq or Compressor or Limiter or Denoise or Ducker or Stereo or Delay;
+        type is Gate or Eq or Compressor or Limiter or Denoise or Ducker or Stereo or Delay
+            or Reverb or DeEsser or Pitch or Leveler or Modulation or Distortion or Gain or Spectrum;
     public static bool IsSink(string type) => type is Output or Recorder or MicSend;
 
     /// <summary>Has a socket on the right (wires can start here).</summary>
@@ -127,6 +136,83 @@ public sealed class FxConfig
     public DuckerConfig Ducker { get; set; } = new();
     public StereoConfig Stereo { get; set; } = new();
     public DelayConfig Delay { get; set; } = new();
+    public ReverbConfig Reverb { get; set; } = new();
+    public DeEsserConfig DeEsser { get; set; } = new();
+    public PitchConfig Pitch { get; set; } = new();
+    public LevelerConfig Leveler { get; set; } = new();
+    public ModulationConfig Modulation { get; set; } = new();
+    public DistortionConfig Distortion { get; set; } = new();
+    public GainConfig Gain { get; set; } = new();
+}
+
+public sealed class ReverbConfig
+{
+    public double RoomSize { get; set; } = 0.6;  // 0..1
+    public double Damping { get; set; } = 0.5;   // 0..1, higher = darker
+    public double Mix { get; set; } = 0.3;       // 0..1 reverb level
+    public double Width { get; set; } = 1;       // 0..1 stereo width of the reverb
+}
+
+public sealed class DeEsserConfig
+{
+    public double FreqHz { get; set; } = 6000;     // where "sss" lives
+    public double ThresholdDb { get; set; } = -30;
+    public double AmountDb { get; set; } = -10;    // most it turns down
+}
+
+public sealed class PitchConfig
+{
+    public double Semitones { get; set; }          // -12..+12
+    public double Mix { get; set; } = 1;           // 0..1
+    public bool Robot { get; set; }                // robot voice (ring modulation)
+}
+
+public sealed class LevelerConfig
+{
+    public double TargetDb { get; set; } = -18;    // level it aims for
+    public double MaxBoostDb { get; set; } = 12;   // most it will turn quiet audio up
+    public double SpeedMs { get; set; } = 800;     // how quickly it adjusts
+}
+
+public static class ModulationModes
+{
+    public const string Chorus = "chorus";
+    public const string Flanger = "flanger";
+    public const string Phaser = "phaser";
+}
+
+public sealed class ModulationConfig
+{
+    public string Mode { get; set; } = ModulationModes.Chorus;
+    public double RateHz { get; set; } = 0.8;
+    public double Depth { get; set; } = 0.5;       // 0..1
+    public double Mix { get; set; } = 0.5;         // 0..1
+    public double Feedback { get; set; } = 0.3;    // 0..0.9 (flanger, phaser)
+}
+
+public static class DistortionModes
+{
+    public const string Overdrive = "overdrive";
+    public const string Fuzz = "fuzz";
+    public const string Bitcrush = "bitcrush";
+    public const string Radio = "radio";
+}
+
+public sealed class DistortionConfig
+{
+    public string Mode { get; set; } = DistortionModes.Overdrive;
+    public double DriveDb { get; set; } = 12;      // 0..40
+    public double ToneHz { get; set; } = 6000;     // high cut
+    public double LevelDb { get; set; } = -6;      // output level
+    public double Mix { get; set; } = 1;           // 0..1
+    public int Bits { get; set; } = 8;             // bitcrush: 2..16
+    public int Downsample { get; set; } = 4;       // bitcrush: 1..32
+}
+
+public sealed class GainConfig
+{
+    public double GainDb { get; set; }             // -40..+24
+    public bool InvertPhase { get; set; }
 }
 
 public sealed class DenoiseConfig

@@ -141,6 +141,13 @@ public sealed class SettingsStore
             n.Fx.Ducker ??= new DuckerConfig();
             n.Fx.Stereo ??= new StereoConfig();
             n.Fx.Delay ??= new DelayConfig();
+            n.Fx.Reverb ??= new ReverbConfig();
+            n.Fx.DeEsser ??= new DeEsserConfig();
+            n.Fx.Pitch ??= new PitchConfig();
+            n.Fx.Leveler ??= new LevelerConfig();
+            n.Fx.Modulation ??= new ModulationConfig();
+            n.Fx.Distortion ??= new DistortionConfig();
+            n.Fx.Gain ??= new GainConfig();
             n.Name ??= "";
         }
         MigrateOldEffects(s.Graph);

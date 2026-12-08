@@ -393,6 +393,17 @@ public sealed class AudioEngine : IDisposable
         return d;
     }
 
+    /// <summary>Pictures for every spectrum analyzer pedal (node id → dB per band).</summary>
+    public Dictionary<string, float[]> ReadSpectra()
+    {
+        var d = new Dictionary<string, float[]>();
+        List<EffectRt> fx;
+        lock (_lock) fx = _effects.Where(e => e.Node.Type == NodeTypes.Spectrum).ToList();
+        foreach (var e in fx)
+            if (e.Pedal.ReadSpectrum() is { } bands) d[e.Node.Id] = bands;
+        return d;
+    }
+
     internal static string Topology(AppSettings s)
     {
         static string Dev(string? id) => BackendFactory.IsDefault(id) ? "default" : id!;

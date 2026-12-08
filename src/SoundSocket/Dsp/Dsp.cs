@@ -547,6 +547,14 @@ public sealed class PedalProcessor
     private readonly Ducker? _ducker;
     private readonly StereoTool? _stereo;
     private readonly Delay? _delay;
+    private readonly Reverb? _reverb;
+    private readonly DeEsser? _deesser;
+    private readonly PitchShifter? _pitch;
+    private readonly Leveler? _leveler;
+    private readonly Modulation? _modulation;
+    private readonly Distortion? _distortion;
+    private readonly GainPedal? _gain;
+    private readonly SpectrumTap? _spectrum;
 
     public PedalProcessor(string type)
     {
@@ -561,6 +569,14 @@ public sealed class PedalProcessor
             case NodeTypes.Ducker: _ducker = new Ducker(); break;
             case NodeTypes.Stereo: _stereo = new StereoTool(); break;
             case NodeTypes.Delay: _delay = new Delay(); break;
+            case NodeTypes.Reverb: _reverb = new Reverb(); break;
+            case NodeTypes.DeEsser: _deesser = new DeEsser(); break;
+            case NodeTypes.Pitch: _pitch = new PitchShifter(); break;
+            case NodeTypes.Leveler: _leveler = new Leveler(); break;
+            case NodeTypes.Modulation: _modulation = new Modulation(); break;
+            case NodeTypes.Distortion: _distortion = new Distortion(); break;
+            case NodeTypes.Gain: _gain = new GainPedal(); break;
+            case NodeTypes.Spectrum: _spectrum = new SpectrumTap(); break;
         }
     }
 
@@ -576,7 +592,17 @@ public sealed class PedalProcessor
         _ducker?.Update(cfg.Ducker);
         _stereo?.Update(cfg.Stereo);
         _delay?.Update(cfg.Delay);
+        _reverb?.Update(cfg.Reverb);
+        _deesser?.Update(cfg.DeEsser);
+        _pitch?.Update(cfg.Pitch);
+        _leveler?.Update(cfg.Leveler);
+        _modulation?.Update(cfg.Modulation);
+        _distortion?.Update(cfg.Distortion);
+        _gain?.Update(cfg.Gain);
     }
+
+    /// <summary>Spectrum analyzer pedals: the current picture (dB per band). Null for other pedals.</summary>
+    public float[]? ReadSpectrum() => _spectrum?.Read();
 
     /// <summary>Ducker only: the trigger audio for the next block.</summary>
     public void SetSidechain(ReadOnlySpan<float> side) => _ducker?.SetSidechain(side);
@@ -591,6 +617,14 @@ public sealed class PedalProcessor
         _ducker?.Process(x);
         _stereo?.Process(x);
         _delay?.Process(x);
+        _reverb?.Process(x);
+        _deesser?.Process(x);
+        _pitch?.Process(x);
+        _leveler?.Process(x);
+        _modulation?.Process(x);
+        _distortion?.Process(x);
+        _gain?.Process(x);
+        _spectrum?.Process(x);
     }
 }
 
