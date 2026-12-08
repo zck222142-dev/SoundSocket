@@ -135,6 +135,14 @@ const TYPES = {
   ducker:     { label: 'Ducker',          icon: '🦆', kind: 'fx' },
   stereo:     { label: 'Stereo tools',    icon: '↔️', kind: 'fx' },
   delay:      { label: 'Delay / Echo',    icon: '🔁', kind: 'fx' },
+  reverb:     { label: 'Reverb',          icon: '🏛', kind: 'fx' },
+  deesser:    { label: 'De-esser',        icon: '🐍', kind: 'fx' },
+  pitch:      { label: 'Voice changer',   icon: '🎭', kind: 'fx' },
+  leveler:    { label: 'Auto-gain',       icon: '📏', kind: 'fx' },
+  modulation: { label: 'Chorus / Flanger / Phaser', icon: '🌀', kind: 'fx' },
+  distortion: { label: 'Distortion',      icon: '🔥', kind: 'fx' },
+  gain:       { label: 'Gain / Mixer',    icon: '🎚', kind: 'fx' },
+  spectrum:   { label: 'Spectrum analyzer', icon: '📊', kind: 'fx' },
   output:     { label: 'Output',          icon: '🎧', kind: 'dst' },
   recorder:   { label: 'Recorder',        icon: '⏺', kind: 'dst' },
   micsend:    { label: 'Virtual mic',     icon: '🔌', kind: 'dst' },
@@ -158,6 +166,15 @@ const fmtHz = v => v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : Math.round(v) + 
 const shortHz = v => v >= 1000 ? +(v / 1000).toFixed(1) + 'k' : Math.round(v) + '';
 const fmtRatio = v => (+v).toFixed(1) + ':1';
 const fmtPct = v => Math.round(v * 100) + '%';
+const fmtSemi = v => (v > 0 ? '+' : '') + Math.round(v) + ' st';
+const fmtHzK = v => v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v) + '';
+const MOD_MODES = { chorus: 'Chorus', flanger: 'Flanger', phaser: 'Phaser' };
+const DIST_MODES = { overdrive: 'Overdrive (smooth)', fuzz: 'Fuzz (hard)', bitcrush: 'Bitcrusher (lo-fi)', radio: 'Radio / walkie-talkie' };
+const PITCH_PRESETS = [['Normal', 0, false], ['Deep', -5, false], ['Chipmunk', 7, false], ['Robot', 0, true], ['Monster', -10, true]];
+function modeSelect(n, obj, key, options, after) {
+  return el('select', { class: 'small', onchange: e => { obj[key] = e.target.value; save(); syncSide(n); if (after) after(); } },
+    ...Object.entries(options).map(([k, v]) => el('option', { value: k, selected: k === obj[key] }, v)));
+}
 const fmtPan = v => Math.abs(v) < 0.02 ? 'Center' : (v < 0 ? 'L ' : 'R ') + Math.round(Math.abs(v) * 100);
 const STEREO_MODES = { stereo: 'Stereo (normal)', mono: 'Mono (mix both)', left: 'Left only (both sides)', right: 'Right only (both sides)', swap: 'Swap left/right' };
 
@@ -167,6 +184,36 @@ function toast(msg) {
   t.classList.remove('hidden');
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.add('hidden'), 3500);
+}
+
+/**
+ * A notification card in the bottom-right corner.
+ * actions: [{ label, primary, onClick }]. Cards with buttons stay until you pick one or close them.
+ */
+function notify(title, text, actions = [], kind = '') {
+  const box = $('#notices');
+  const card = el('div', { class: `notice ${kind}` });
+  const close = () => card.remove();
+  card.append(el('div', { class: 'row' },
+    el('div', { class: 'msg' }, el('b', {}, title), text || ''),
+    el('button', { class: 'icon-btn', title: 'Close', onclick: close }, '✕')));
+  if (actions.length)
+    card.append(el('div', { class: 'actions' }, ...actions.map(a =>
+      el('button', { class: `btn small ${a.primary ? 'accent' : ''}`, onclick: async () => { close(); if (a.onClick) await a.onClick(); } }, a.label))));
+  box.append(card);
+  if (!actions.length) setTimeout(close, 6000);
+  return card;
+}
+
+async function restartPcNow() {
+  try { notify('Restarting', (await api('/system/restart', 'POST')).message, [], 'warn'); }
+  catch (e) { toast('Couldn\'t restart: ' + e.message); }
+}
+function askRestart(reason) {
+  notify('Restart needed', (reason || 'Restart your PC to finish setting up.') + ' Restart now?', [
+    { label: 'Later' },
+    { label: 'Restart now', primary: true, onClick: restartPcNow },
+  ], 'warn');
 }
 
 let saveTimer;
@@ -192,6 +239,13 @@ function defaultFx() {
     ducker: { thresholdDb: -40, amountDb: -15, attackMs: 40, holdMs: 400, releaseMs: 700 },
     stereo: { mode: 'stereo', pan: 0, width: 1 },
     delay: { timeMs: 300, feedback: 0.35, mix: 0.35, delayOnly: false },
+    reverb: { roomSize: 0.6, damping: 0.5, mix: 0.3, width: 1 },
+    deEsser: { freqHz: 6000, thresholdDb: -30, amountDb: -10 },
+    pitch: { semitones: 0, mix: 1, robot: false },
+    leveler: { targetDb: -18, maxBoostDb: 12, speedMs: 800 },
+    modulation: { mode: 'chorus', rateHz: 0.8, depth: 0.5, mix: 0.5, feedback: 0.3 },
+    distortion: { mode: 'overdrive', driveDb: 12, toneHz: 6000, levelDb: -6, mix: 1, bits: 8, downsample: 4 },
+    gain: { gainDb: 0, invertPhase: false },
   };
 }
 function defaultBands() {
@@ -329,6 +383,34 @@ function pedalControls(n) {
       ...Object.entries(STEREO_MODES).map(([k, v]) => el('option', { value: k, selected: k === f.stereo.mode }, v))),
     knob('Pan', n, f.stereo, 'pan', -1, 1, 0.02, fmtPan),
     knob('Width', n, f.stereo, 'width', 0, 2, 0.05, fmtPct));
+  if (n.type === 'reverb') kids.push(
+    knob('Room', n, f.reverb, 'roomSize', 0, 1, 0.01, fmtPct),
+    knob('Mix', n, f.reverb, 'mix', 0, 1, 0.01, fmtPct));
+  if (n.type === 'deesser') kids.push(
+    knob('Freq', n, f.deEsser, 'freqHz', 2000, 12000, 100, fmtHzK),
+    knob('Max cut', n, f.deEsser, 'amountDb', -24, 0, 1, fmtDb));
+  if (n.type === 'pitch') kids.push(
+    knob('Pitch', n, f.pitch, 'semitones', -12, 12, 1, fmtSemi),
+    el('div', { class: 'preset-row' }, ...PITCH_PRESETS.map(([name, st, robot]) =>
+      el('button', { class: `toggle ${f.pitch.semitones === st && f.pitch.robot === robot ? 'on' : ''}`,
+        onclick: e => { e.stopPropagation(); f.pitch.semitones = st; f.pitch.robot = robot; save(); refreshNode(n.id); syncSide(n); } }, name))));
+  if (n.type === 'leveler') kids.push(
+    knob('Target', n, f.leveler, 'targetDb', -30, -6, 1, fmtDb),
+    knob('Max boost', n, f.leveler, 'maxBoostDb', 0, 24, 1, fmtDb));
+  if (n.type === 'modulation') kids.push(
+    modeSelect(n, f.modulation, 'mode', MOD_MODES),
+    knob('Speed', n, f.modulation, 'rateHz', 0.05, 5, 0.05, v => (+v).toFixed(2) + ' Hz'),
+    knob('Depth', n, f.modulation, 'depth', 0, 1, 0.01, fmtPct));
+  if (n.type === 'distortion') kids.push(
+    modeSelect(n, f.distortion, 'mode', DIST_MODES, () => refreshNode(n.id)),
+    f.distortion.mode === 'bitcrush'
+      ? knob('Bits', n, f.distortion, 'bits', 2, 16, 1, v => Math.round(v) + ' bit')
+      : knob('Drive', n, f.distortion, 'driveDb', 0, 40, 1, fmtDb),
+    knob('Level', n, f.distortion, 'levelDb', -24, 6, 0.5, fmtDb));
+  if (n.type === 'gain') kids.push(
+    knob('Gain', n, f.gain, 'gainDb', -40, 24, 0.5, fmtDb),
+    el('div', { class: 'note', style: 'margin:0' }, 'Wire several things in to mix them.'));
+  if (n.type === 'spectrum') kids.push(el('canvas', { class: 'spectrum', width: 226, height: 80, 'data-spectrum': n.id }));
   if (n.type === 'delay') kids.push(
     knob('Time', n, f.delay, 'timeMs', 1, 2000, 1, v => Math.round(v) + ' ms'),
     knob('Feedback', n, f.delay, 'feedback', 0, 0.95, 0.01, fmtPct),
@@ -700,6 +782,82 @@ function renderFx(body, n) {
       check('Delay only (no echo, for syncing)', d, 'delayOnly')));
   }
 
+  if (n.type === 'reverb') {
+    const r = f.reverb;
+    body.append(section('Reverb', null, null,
+      el('div', { class: 'note' }, 'Makes it sound like a room. Small Room + low Mix = natural; big Room + high Mix = cathedral.'),
+      slider('Room size', r, 'roomSize', 0, 1, 0.01, fmtPct),
+      slider('Damping', r, 'damping', 0, 1, 0.01, fmtPct),
+      slider('Mix', r, 'mix', 0, 1, 0.01, fmtPct),
+      slider('Width', r, 'width', 0, 1, 0.01, fmtPct)));
+  }
+
+  if (n.type === 'deesser') {
+    const d = f.deEsser;
+    body.append(section('De-esser', null, null,
+      el('div', { class: 'note' }, 'Turns your voice down for a moment when harsh "sss" sounds get loud. Lower Threshold = acts more often.'),
+      slider('Frequency', d, 'freqHz', 2000, 12000, 100, fmtHz),
+      slider('Threshold', d, 'thresholdDb', -60, 0, 1, fmtDb),
+      slider('Max cut', d, 'amountDb', -24, 0, 1, fmtDb)));
+  }
+
+  if (n.type === 'pitch') {
+    const p = f.pitch;
+    body.append(section('Voice changer', null, null,
+      el('div', { class: 'note' }, 'Raises or lowers your pitch. 12 steps = one octave. Robot adds a metallic buzz.'),
+      el('div', { class: 'preset-row' }, ...PITCH_PRESETS.map(([name, st, robot]) =>
+        el('button', { class: 'btn small', onclick: () => { p.semitones = st; p.robot = robot; save(); renderSide(); refreshNode(n.id); } }, name))),
+      slider('Pitch', p, 'semitones', -12, 12, 1, fmtSemi),
+      slider('Mix', p, 'mix', 0, 1, 0.01, fmtPct),
+      check('Robot voice', p, 'robot')));
+  }
+
+  if (n.type === 'leveler') {
+    const l = f.leveler;
+    body.append(section('Auto-gain', null, null,
+      el('div', { class: 'note' }, 'Slowly turns quiet audio up and loud audio down toward the Target, so you don\'t have to ride the volume. It doesn\'t boost silence.'),
+      slider('Target', l, 'targetDb', -30, -6, 1, fmtDb),
+      slider('Max boost', l, 'maxBoostDb', 0, 24, 1, fmtDb),
+      slider('Speed', l, 'speedMs', 100, 5000, 50, v => v < 1000 ? Math.round(v) + ' ms' : (v / 1000).toFixed(1) + ' s')));
+  }
+
+  if (n.type === 'modulation') {
+    const m = f.modulation;
+    body.append(section('Chorus / Flanger / Phaser', null, null,
+      el('div', { class: 'field wide' }, el('label', {}, 'Type'), modeSelect(n, m, 'mode', MOD_MODES, () => renderSide())),
+      el('div', { class: 'note' }, m.mode === 'chorus' ? 'Chorus: sounds like several voices at once.'
+        : m.mode === 'flanger' ? 'Flanger: the jet-plane "whoosh". Feedback makes it stronger.'
+        : 'Phaser: a smooth, sweeping swirl. Feedback makes it stronger.'),
+      slider('Speed', m, 'rateHz', 0.05, 5, 0.05, v => (+v).toFixed(2) + ' Hz'),
+      slider('Depth', m, 'depth', 0, 1, 0.01, fmtPct),
+      slider('Mix', m, 'mix', 0, 1, 0.01, fmtPct),
+      m.mode !== 'chorus' ? slider('Feedback', m, 'feedback', 0, 0.9, 0.01, fmtPct) : null));
+  }
+
+  if (n.type === 'distortion') {
+    const d = f.distortion;
+    const crush = d.mode === 'bitcrush';
+    body.append(section('Distortion', null, null,
+      el('div', { class: 'field wide' }, el('label', {}, 'Type'), modeSelect(n, d, 'mode', DIST_MODES, () => { renderSide(); refreshNode(n.id); })),
+      crush ? slider('Bits', d, 'bits', 2, 16, 1, v => Math.round(v) + ' bit') : slider('Drive', d, 'driveDb', 0, 40, 1, fmtDb),
+      crush ? slider('Downsample', d, 'downsample', 1, 32, 1, v => '÷' + Math.round(v)) : slider('Tone', d, 'toneHz', 500, 20000, 100, fmtHz),
+      slider('Level', d, 'levelDb', -24, 6, 0.5, fmtDb),
+      slider('Mix', d, 'mix', 0, 1, 0.01, fmtPct)));
+  }
+
+  if (n.type === 'gain') {
+    const g = f.gain;
+    body.append(section('Gain / Mixer', null, null,
+      el('div', { class: 'note' }, 'A volume knob. Wire several sources into it to mix them, and use each wire\'s volume as a fader.'),
+      slider('Gain', g, 'gainDb', -40, 24, 0.5, fmtDb),
+      check('Flip phase (fixes some mics that cancel out)', g, 'invertPhase')));
+  }
+
+  if (n.type === 'spectrum') {
+    body.append(section('Spectrum analyzer', null, null,
+      el('div', { class: 'note' }, 'Shows how loud each frequency is, from deep bass on the left to treble on the right. Handy for setting the EQ. Audio passes through unchanged.')));
+  }
+
   if (n.type === 'limiter') {
     const l = f.limiter;
     body.append(section('Limiter', null, null,
@@ -863,7 +1021,7 @@ function renderSettings(body) {
     u.error ? el('div', { class: 'problem' }, u.error) : null,
     u.available && u.notes ? el('div', { class: 'notes' }, u.notes) : null,
     el('div', { class: 'list-row' },
-      el('button', { class: 'btn small', onclick: async () => { toast('Checking…'); await api('/update/check'); await pollState(); renderSide(); } }, 'Check now'),
+      el('button', { class: 'btn small', onclick: checkForUpdates }, 'Check now'),
       u.available ? el('button', { class: 'btn small accent', onclick: applyUpdate }, `Update to ${u.latest}`) : null)));
 
   body.append(section('About', null, null,
@@ -886,6 +1044,18 @@ async function saveAndReloadDevices() {
 }
 
 // ---------- Updates ----------
+
+async function checkForUpdates() {
+  toast('Checking for updates…');
+  let u;
+  try { u = await api('/update/check'); } catch (e) { notify('Couldn\'t check for updates', e.message, [], 'warn'); return; }
+  await pollState();
+  if (side && side.kind === 'settings') renderSide();
+  if (u.error) notify('Couldn\'t check for updates', u.error, [], 'warn');
+  else if (u.available) notify(`Update available: v${u.latest}`, 'A new version of SoundSocket is ready.', [
+    { label: 'Later' }, { label: 'Update now', primary: true, onClick: applyUpdate }]);
+  else notify('You\'re up to date', `SoundSocket v${u.current} is the newest version.`, [], 'ok');
+}
 
 async function applyUpdate() {
   if (!confirm(`Update SoundSocket to ${ST.update.latest}? Audio stops for a few seconds while it restarts.`)) return;
@@ -925,6 +1095,25 @@ async function pollState() {
   else { pill.textContent = 'Engine running'; pill.className = 'pill ok'; }
 
   $('#btn-record').classList.toggle('on', ST.engine.recording);
+  // "Restart your PC" reminder banner (stays until the PC really restarts)
+  const banner = $('#banner');
+  const pending = ST.restartPending;
+  banner.classList.toggle('hidden', !pending);
+  $('.layout').classList.toggle('with-banner', !!pending);
+  if (pending && banner.dataset.msg !== pending) {
+    banner.dataset.msg = pending;
+    banner.innerHTML = '';
+    banner.append(el('span', {}, '⟳'), el('span', { class: 'grow' }, pending),
+      el('button', { class: 'btn small accent', onclick: restartPcNow }, 'Restart now'));
+  }
+
+  // Tell people once when SoundSocket finds an update by itself
+  if (ST.update.available && !pollState.toldUpdate) {
+    pollState.toldUpdate = true;
+    notify(`Update available: v${ST.update.latest}`, 'A new version of SoundSocket is ready.', [
+      { label: 'Later' }, { label: 'Update now', primary: true, onClick: applyUpdate }]);
+  }
+
   const ub = $('#btn-update');
   ub.classList.toggle('hidden', !ST.update.available);
   ub.textContent = `Update to v${ST.update.latest}`;
@@ -940,6 +1129,27 @@ async function pollState() {
 
   const e = JSON.stringify(ST.engine.errors);
   if (e !== lastErrors) { lastErrors = e; renderNodes(); }
+}
+
+async function pollSpectrum() {
+  try {
+    if (S && S.graph.nodes.some(n => n.type === 'spectrum')) {
+      const data = await api('/spectrum');
+      for (const [id, bands] of Object.entries(data)) {
+        const c = document.querySelector(`canvas[data-spectrum="${id}"]`);
+        if (!c) continue;
+        const g = c.getContext('2d');
+        g.clearRect(0, 0, c.width, c.height);
+        const w = c.width / bands.length;
+        bands.forEach((db, i) => {
+          const h = Math.max(0, Math.min(1, (db + 90) / 90)) * c.height;
+          g.fillStyle = `hsl(${170 - i * 3}, 70%, 55%)`;
+          g.fillRect(i * w + 1, c.height - h, w - 2, h);
+        });
+      }
+    }
+  } catch { /* ignore */ }
+  setTimeout(pollSpectrum, 100);
 }
 
 async function pollMeters() {
@@ -979,8 +1189,11 @@ const pluginOn = () => !!S.micPluginEnabled || PLUG.installed.size > 0;
 async function installVbCable() {
   if (!confirm('Install VB-Cable (by VB-Audio)?\n\nWindows will ask for admin. Restart your PC afterwards to finish.')) return;
   toast('Installing VB-Cable… approve the admin prompt.');
-  try { toast((await api('/vbcable/install', 'POST')).message); }
-  catch (e) { toast('Failed: ' + e.message); }
+  try {
+    const r = await api('/vbcable/install', 'POST');
+    if (/wasn't|said no|isn't included/.test(r.message)) notify('VB-Cable', r.message, [], 'warn');
+    else askRestart('VB-Cable needs your PC to restart before Discord can use it.');
+  } catch (e) { toast('Failed: ' + e.message); }
   await loadDevices();
   renderNodes();
   if (side && side.kind === 'settings') renderSide();
@@ -1066,6 +1279,7 @@ async function init() {
   setInterval(pollState, 1000);
   setInterval(async () => { if (await loadDevices()) renderNodes(); }, 8000);
   pollMeters();
+  pollSpectrum();
 }
 
 init().catch(e => {

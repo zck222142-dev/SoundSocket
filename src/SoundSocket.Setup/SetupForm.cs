@@ -156,6 +156,24 @@ internal sealed class SetupForm : Form
             _done = true;
             _status.Text = "SoundSocket is installed! 🎉\nYou can find it in the Start menu."
                 + (_vbMessage != null ? "\n\n" + _vbMessage : "");
+
+            // VB-Cable needs a restart: ask now.
+            if (opts.VbCable && _vbMessage != null && !_vbMessage.Contains("skipped"))
+            {
+                var answer = MessageBox.Show(this,
+                    "VB-Cable needs your PC to restart before Discord can use it.\n\nRestart now?\n(Save anything you're working on first.)",
+                    "Restart to finish", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                if (answer == DialogResult.Yes)
+                {
+                    Installer.RestartPc();
+                    _launch.Checked = false; // no point opening it now
+                    _status.Text = "Restarting in 10 seconds… SoundSocket will be ready after.";
+                }
+                else
+                {
+                    _status.Text += "\n\nRemember to restart later. SoundSocket will remind you.";
+                }
+            }
             _main.Text = "Finish";
             _main.Enabled = true;
             _main.Focus();

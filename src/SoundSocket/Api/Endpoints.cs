@@ -27,6 +27,7 @@ public static class Endpoints
                 recordings = state.Engine.CurrentRecordings,
             },
             hotkeysGlobal = state.Hotkeys.IsGlobal,
+            restartPending = RestartReminder.Pending,
             hotkeyProblems = state.HotkeyProblems,
             virtualDeviceProblems = state.VirtualDeviceProblems,
             update = state.Updater.Status,
@@ -101,6 +102,12 @@ public static class Endpoints
         {
             if (!OperatingSystem.IsWindows()) return Results.BadRequest("Windows only.");
             return Results.Json(new { message = await SoundSocket.Audio.Windows.VbCable.InstallAsync() });
+        });
+
+        api.MapPost("/system/restart", () =>
+        {
+            RestartReminder.RestartNow();
+            return Results.Json(new { message = "Your PC will restart in 10 seconds." });
         });
 
         // ---- Discord mic plug-in (Windows) ----

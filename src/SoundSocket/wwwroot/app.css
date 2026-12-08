@@ -170,6 +170,26 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .eq-mini .b.off { opacity: .4; }
 .eq-mini .cut { height: 70px; display: flex; align-items: center; }
 
+/* Notification cards (bottom right) and the reminder banner */
+.notices { position: fixed; right: 16px; bottom: 64px; display: flex; flex-direction: column; gap: 8px; z-index: 20; max-width: 360px; }
+.notice { background: var(--panel-2); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px;
+  padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: pop .15s ease-out; }
+.notice.ok { border-left-color: var(--ok); }
+.notice.warn { border-left-color: var(--dst); }
+.notice .row { display: flex; gap: 8px; align-items: flex-start; }
+.notice .msg { flex: 1; }
+.notice .msg b { display: block; margin-bottom: 2px; }
+.notice .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+@keyframes pop { from { transform: translateY(8px); opacity: 0; } }
+.banner { display: flex; align-items: center; gap: 10px; padding: 7px 14px; background: #4a3b13; color: #fbd38d;
+  border-bottom: 1px solid #6b5418; font-size: 13px; }
+.banner .grow { flex: 1; }
+.layout.with-banner { height: calc(100% - 52px - 36px); }
+
+/* Spectrum analyzer picture */
+.spectrum { width: 100%; height: 80px; display: block; background: #0d1117; border-radius: 6px; }
+.preset-row { display: flex; gap: 4px; flex-wrap: wrap; }
+
 /* Discord */
 .node.discord .node-head { background: linear-gradient(90deg, rgba(88,101,242,.35), transparent); }
 .node.micsend .node-head { background: linear-gradient(90deg, transparent, rgba(88,101,242,.35)); }

@@ -18,6 +18,8 @@
     <button id="btn-settings" class="btn" title="Settings">⚙ Settings</button>
   </header>
 
+  <div id="banner" class="banner hidden"></div>
+
   <main class="layout">
     <aside class="palette">
       <h3>Add</h3>
@@ -35,6 +37,14 @@
       <button class="add fx" data-type="ducker"><b>🦆 Ducker</b><small>Music gets quieter when you talk</small></button>
       <button class="add fx" data-type="stereo"><b>↔️ Stereo tools</b><small>Mono, one side, swap, pan, width</small></button>
       <button class="add fx" data-type="delay"><b>🔁 Delay / Echo</b><small>Echoes, or delay to sync with video</small></button>
+      <button class="add fx" data-type="reverb"><b>🏛 Reverb</b><small>Room, hall or bathroom sound</small></button>
+      <button class="add fx" data-type="deesser"><b>🐍 De-esser</b><small>Tames harsh "sss" sounds</small></button>
+      <button class="add fx" data-type="pitch"><b>🎭 Voice changer</b><small>Pitch up/down, robot voice</small></button>
+      <button class="add fx" data-type="leveler"><b>📏 Auto-gain</b><small>Keeps your volume steady</small></button>
+      <button class="add fx" data-type="modulation"><b>🌀 Chorus / Flanger / Phaser</b><small>Swirly guitar-pedal sounds</small></button>
+      <button class="add fx" data-type="distortion"><b>🔥 Distortion</b><small>Overdrive, fuzz, bitcrush, radio</small></button>
+      <button class="add fx" data-type="gain"><b>🎚 Gain / Mixer</b><small>Volume knob; wire several in to mix</small></button>
+      <button class="add fx" data-type="spectrum"><b>📊 Spectrum analyzer</b><small>See your sound's frequencies</small></button>
       <div class="group-label">Destinations</div>
       <button class="add" data-type="output"><b>🎧 Output</b><small>Speakers, headphones, any output</small></button>
       <button class="add" data-type="recorder"><b>⏺ Recorder</b><small>Saves a .wav file</small></button>
@@ -67,6 +77,7 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
+  <div id="notices" class="notices"></div>
   <script src="app.js"></script>
 </body>
 </html>

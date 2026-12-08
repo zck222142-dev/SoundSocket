@@ -449,7 +449,7 @@ public class MorePedalTests
     }
 
     [TestMethod]
-    public void DistortionModes()
+    public void DistortionShapesTheSound()
     {
         var d = new Distortion();
         d.Update(new DistortionConfig { Mode = DistortionModes.Overdrive, DriveDb = 30, LevelDb = -6, ToneHz = 20000, Mix = 1 });

@@ -50,6 +50,7 @@ public static class VbCable
             return "You said no to the admin prompt, so VB-Cable wasn't installed.";
         }
         Log.Info("VB-Cable setup finished.");
+        RestartReminder.Set("Restart your PC to finish installing VB-Cable.");
         return "VB-Cable's setup finished. Restart your PC to finish, then pick \"CABLE Output\" as your mic in Discord.";
     }
 }

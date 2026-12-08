@@ -105,9 +105,22 @@ public static class Installer
         {
             return "VB-Cable was skipped (the admin prompt was declined).";
         }
+        // Same reminder file the app reads, so SoundSocket keeps reminding until the PC restarts.
+        try
+        {
+            Directory.CreateDirectory(SettingsDir);
+            File.WriteAllText(Path.Combine(SettingsDir, "restart-pending.txt"), "Restart your PC to finish installing VB-Cable.");
+        }
+        catch { }
         return VbCableInstalled
             ? "VB-Cable is installed. Restart your PC to finish setting it up."
             : "VB-Cable's setup ran. Restart your PC, then check that \"CABLE Input\" shows up in your sound devices.";
+    }
+
+    public static void RestartPc()
+    {
+        Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 10 /c \"Restarting to finish installing VB-Cable for SoundSocket.\"")
+        { UseShellExecute = false, CreateNoWindow = true });
     }
 
     public static string? InstalledVersion

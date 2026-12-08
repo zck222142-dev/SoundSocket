@@ -128,3 +128,49 @@ public static class InstallInfo
         catch { }
     }
 }
+
+/// <summary>
+/// "Restart your PC to finish installing VB-Cable". Saved to a small file so the reminder survives
+/// SoundSocket restarts, and cleared automatically once the PC has really restarted.
+/// The Windows installer writes the same file.
+/// </summary>
+public static class RestartReminder
+{
+    private static string FilePath => Path.Combine(AppPaths.ConfigDir, "restart-pending.txt");
+
+    public static void Set(string reason)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.ConfigDir);
+            File.WriteAllText(FilePath, reason);
+        }
+        catch { }
+    }
+
+    /// <summary>The reason, or null if no restart is needed (or the PC has restarted since).</summary>
+    public static string? Pending
+    {
+        get
+        {
+            try
+            {
+                if (!File.Exists(FilePath)) return null;
+                var bootTime = DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
+                if (File.GetLastWriteTime(FilePath) < bootTime) { File.Delete(FilePath); return null; } // restarted since
+                var reason = File.ReadAllText(FilePath).Trim();
+                return reason.Length > 0 ? reason : "Restart your PC to finish setting up.";
+            }
+            catch { return null; }
+        }
+    }
+
+    /// <summary>Restarts Windows in a few seconds (with Windows' own countdown message).</summary>
+    public static void RestartNow()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe",
+            "/r /t 10 /c \"Restarting to finish setting up SoundSocket (VB-Cable).\"")
+        { UseShellExecute = false, CreateNoWindow = true });
+    }
+}
