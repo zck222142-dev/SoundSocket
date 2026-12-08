@@ -272,9 +272,13 @@ public sealed class Modulation
             float wetL, wetR;
             if (_mode == ModulationModes.Phaser)
             {
-                wetL = Phase(inL + _fbL * _feedback, lfoL, _apStateL);
-                wetR = Phase(inR + _fbR * _feedback, lfoR, _apStateR);
-                _fbL = wetL; _fbR = wetR;
+                float fb = _feedback * 0.8f;
+                float pl = Phase(inL + _fbL * fb, lfoL, _apStateL);
+                float pr = Phase(inR + _fbR * fb, lfoR, _apStateR);
+                _fbL = pl; _fbR = pr;
+                // feedback makes it ring up to 1/(1-fb) louder: scale back so it never gets louder
+                wetL = pl * (1 - fb);
+                wetR = pr * (1 - fb);
             }
             else
             {
@@ -282,12 +286,13 @@ public sealed class Modulation
                 double baseMs = flanger ? 1.0 : 15.0, swingMs = flanger ? 4.0 : 7.0;
                 double dL = (baseMs + swingMs * _depth * (lfoL + 1) / 2) * AudioFormat.SampleRate / 1000;
                 double dR = (baseMs + swingMs * _depth * (lfoR + 1) / 2) * AudioFormat.SampleRate / 1000;
-                wetL = Read(_bufL, dL);
-                wetR = Read(_bufR, dR);
+                float dl = Read(_bufL, dL), dr = Read(_bufR, dR);
                 float fb = flanger ? _feedback : 0f;
-                _bufL[_write] = inL + wetL * fb;
-                _bufR[_write] = inR + wetR * fb;
+                _bufL[_write] = inL + dl * fb;
+                _bufR[_write] = inR + dr * fb;
                 if (++_write == MaxDelay) _write = 0;
+                wetL = dl * (1 - fb); // same idea: keep the peak level in check
+                wetR = dr * (1 - fb);
             }
             x[i] = inL * (1 - _mix * 0.5f) + wetL * _mix;
             x[i + 1] = inR * (1 - _mix * 0.5f) + wetR * _mix;
