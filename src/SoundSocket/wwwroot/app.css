@@ -294,3 +294,4 @@ body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
 .wires path.temp { pointer-events: none; }
 .topbar .btn, .topbar .pill, .brand { white-space: nowrap; }
 .node-row .val { width: auto; min-width: 50px; white-space: nowrap; }
+#notices { z-index: 50; }

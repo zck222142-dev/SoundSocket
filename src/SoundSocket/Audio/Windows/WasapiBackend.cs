@@ -262,13 +262,18 @@ internal class WasapiCaptureStream : WasapiThreadStream
         Client.Start();
     }
 
+    /// <summary>Called about every 2 seconds from the audio loop. Throw to report a problem.</summary>
+    protected virtual void Heartbeat() { }
+
     protected override unsafe void Loop()
     {
         int ch = AudioFormat.Channels;
+        long nextBeat = Environment.TickCount64 + 2000;
         while (Running)
         {
             // Wait for the device, but wake up anyway: loopback sends nothing while it's silent.
             _event!.WaitOne(20);
+            if (Environment.TickCount64 >= nextBeat) { nextBeat = Environment.TickCount64 + 2000; Heartbeat(); }
             while (Running)
             {
                 _capture!.GetNextPacketSize(out uint packet);
@@ -309,6 +314,7 @@ internal class WasapiCaptureStream : WasapiThreadStream
 internal sealed class ProcessLoopbackStream : WasapiCaptureStream
 {
     private readonly string _appId;
+    private Process? _target;
 
     public ProcessLoopbackStream(string appId, CaptureCallback callback) : base(null, loopback: true, callback)
     {
@@ -328,6 +334,7 @@ internal sealed class ProcessLoopbackStream : WasapiCaptureStream
                 ? "Discord isn't running. Open Discord; SoundSocket will pick it up."
                 : $"\"{_appId}\" isn't running. Start it, then restart the engine.");
 
+        try { _target = Process.GetProcessById(pid); } catch { }
         var ap = new AudioClientActivationParams { ActivationType = 1, TargetProcessId = (uint)pid, ProcessLoopbackMode = 0 };
         int apSize = Marshal.SizeOf<AudioClientActivationParams>();
         IntPtr apPtr = Marshal.AllocHGlobal(apSize);
@@ -361,11 +368,31 @@ internal sealed class ProcessLoopbackStream : WasapiCaptureStream
         }
     }
 
+    /// <summary>
+    /// Windows doesn't say anything when the captured app closes; the capture just goes quiet.
+    /// So we check, and report it, which restarts the engine and picks the app up when it's back.
+    /// </summary>
+    protected override void Heartbeat()
+    {
+        bool gone;
+        try { gone = _target?.HasExited ?? false; } catch { gone = false; }
+        if (gone)
+            throw new InvalidOperationException(_appId.Equals("discord", StringComparison.OrdinalIgnoreCase)
+                ? "Discord closed. SoundSocket will pick it up when it's open again."
+                : $"\"{_appId}\" closed. SoundSocket will pick it up when it's open again.");
+    }
+
+    protected override void Close()
+    {
+        base.Close();
+        _target?.Dispose();
+    }
+
     /// <summary>"discord" means whichever Discord is running (normal, PTB, Canary).</summary>
     internal static readonly string[] DiscordNames = ["Discord", "DiscordPTB", "DiscordCanary", "DiscordDevelopment"];
 
-    /// <summary>Finds the main (windowed) process for an app name like "chrome".</summary>
-    private static int? FindProcess(string name)
+    /// <summary>Finds the top process for an app name like "chrome" (its helper processes are captured with it).</summary>
+    internal static int? FindProcess(string name)
     {
         if (name.Equals("discord", StringComparison.OrdinalIgnoreCase))
         {
@@ -376,17 +403,65 @@ internal sealed class ProcessLoopbackStream : WasapiCaptureStream
         return FindOne(name);
     }
 
+    /// <summary>
+    /// Apps like Discord and Chrome run as several processes with the same name, and the sound often
+    /// comes from a helper. Windows captures a process and everything it started, so we pick the
+    /// top one (whose parent isn't the same app). Picking a helper instead gives silence, which is
+    /// what happened when Discord was minimized to the tray (no window to go by).
+    /// </summary>
     private static int? FindOne(string name)
     {
         var procs = Process.GetProcessesByName(name);
         try
         {
-            var main = procs.FirstOrDefault(p => { try { return p.MainWindowHandle != IntPtr.Zero; } catch { return false; } })
-                       ?? procs.FirstOrDefault();
-            return main?.Id;
+            if (procs.Length == 0) return null;
+            var ids = procs.Select(p => p.Id).ToHashSet();
+            var parents = ProcessTree.Parents();
+            bool IsTop(Process p) => !parents.TryGetValue(p.Id, out var parent) || !ids.Contains(parent);
+            bool HasWindow(Process p) { try { return p.MainWindowHandle != IntPtr.Zero; } catch { return false; } }
+            var tops = procs.Where(IsTop).ToList();
+            var pick = tops.FirstOrDefault(HasWindow) ?? tops.FirstOrDefault() ?? procs.FirstOrDefault(HasWindow) ?? procs[0];
+            return pick.Id;
         }
         finally { foreach (var p in procs) p.Dispose(); }
     }
+}
+
+/// <summary>Which process started which (Windows' Toolhelp snapshot).</summary>
+[SupportedOSPlatform("windows")]
+internal static class ProcessTree
+{
+    public static Dictionary<int, int> Parents()
+    {
+        var map = new Dictionary<int, int>();
+        var snap = CreateToolhelp32Snapshot(0x2 /* TH32CS_SNAPPROCESS */, 0);
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return map;
+        try
+        {
+            var e = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
+            if (!Process32FirstW(snap, ref e)) return map;
+            do map[(int)e.th32ProcessID] = (int)e.th32ParentProcessID;
+            while (Process32NextW(snap, ref e));
+        }
+        finally { CloseHandle(snap); }
+        return map;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PROCESSENTRY32W
+    {
+        public uint dwSize, cntUsage, th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID, cntThreads, th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32W e);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32W e);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
 }
 
 /// <summary>Plays audio to an output device.</summary>

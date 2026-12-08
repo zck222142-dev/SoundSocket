@@ -700,3 +700,19 @@ public class BigUpdateTests
         Assert.IsFalse(HotkeyServiceFactory.IsHold(new HotkeyBinding { Action = HotkeyActions.ToggleSwitch }));
     }
 }
+
+[TestClass]
+public class AppCaptureTests
+{
+    [TestMethod]
+    public void FindsTheTopProcessOfAnApp()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        var pid = SoundSocket.Audio.Windows.ProcessLoopbackStream.FindProcess(me.ProcessName);
+        Assert.IsNotNull(pid);
+        Assert.IsNull(SoundSocket.Audio.Windows.ProcessLoopbackStream.FindProcess("no-such-app-" + Guid.NewGuid().ToString("n")));
+        var parents = SoundSocket.Audio.Windows.ProcessTree.Parents();
+        Assert.IsTrue(parents.ContainsKey(me.Id));
+    }
+}

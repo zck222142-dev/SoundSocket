@@ -1528,10 +1528,35 @@ async function loadDevices() {
   // Don't grey these out silently: if app capture isn't possible, clicking explains why.
   for (const b of [$('#add-app'), $('#add-discord')]) b.classList.toggle('unsupported', !D.supportsAppCapture);
   refreshMicsendButton();
+  checkCableDefaults();
   const sig = JSON.stringify(D) + JSON.stringify(PLUG.mics);
   const changed = sig !== lastDevices;
   lastDevices = sig;
   return changed;
+}
+
+// ---------- VB-Cable as Windows' default device ----------
+
+const isCable = d => !!d && (/VB-Audio Virtual Cable/i.test(d.name) || /^CABLE (Input|Output)/i.test(d.name));
+let cableWarned = '';
+/**
+ * Installing VB-Cable can make Windows send ALL sound into "CABLE Input" (so you hear nothing) and
+ * use "CABLE Output" as the default mic (so a "default" mic node hears SoundSocket's own output).
+ */
+function checkCableDefaults() {
+  if (!D.isWindows) return;
+  const out = D.outputs.find(d => d.isDefault), mic = D.inputs.find(d => d.isDefault);
+  const badOut = isCable(out), badMic = isCable(mic);
+  const key = (badOut ? out.id : '') + '|' + (badMic ? mic.id : '');
+  if ((!badOut && !badMic) || key === cableWarned) { if (!badOut && !badMic) cableWarned = ''; return; }
+  cableWarned = key;
+  const parts = [];
+  if (badOut) parts.push('Windows is playing all sound into "CABLE Input", so you won\'t hear your PC. In Sound settings, set Output to your headphones or speakers.');
+  if (badMic) parts.push('Windows\' default mic is "CABLE Output" (SoundSocket\'s own output). In Sound settings, set Input to your real microphone.');
+  notify('Check your Windows sound devices', parts.join(' '), [
+    { label: 'Later' },
+    { label: 'Open Sound settings', primary: true, onClick: async () => toast((await api('/system/sound-settings', 'POST')).message) },
+  ], 'warn');
 }
 
 // ---------- Switch modes ----------
@@ -1885,7 +1910,9 @@ function maybeShowWizard() {
 
 function showWizard() {
   const m = $('#modal');
-  const opt = (list, def) => [...list.map(d => el('option', { value: d.id, selected: d.isDefault }, d.name + (d.isDefault ? ' (default)' : '')))];
+  // Preselect the real device: VB-Cable is never your mic or headphones, even if Windows made it the default.
+  const pick = list => (list.find(d => d.isDefault && !isCable(d)) || list.find(d => !isCable(d)) || {}).id;
+  const opt = list => { const p = pick(list); return list.filter(d => !isCable(d)).map(d => el('option', { value: d.id, selected: d.id === p }, d.name + (d.isDefault ? ' (default)' : ''))); };
   const mic = el('select', {}, el('option', { value: '' }, 'System default'), ...opt(D.inputs));
   const head = el('select', {}, el('option', { value: '' }, 'System default'), ...opt(D.outputs));
   const cleanup = el('input', { type: 'checkbox', checked: true });
@@ -1948,7 +1975,8 @@ function buildFromWizard(o) {
   x += 310;
   let send = null;
   if (o.discord) {
-    send = node('micsend', x, 80, { deviceId: D.isWindows ? (D.vbCable ? 'vbcable' : null) : null });
+    send = node('micsend', x, 80, { deviceId: D.isWindows ? 'vbcable' : null }); // without VB-Cable it says "install VB-Cable"
+
     send.name = micsendName(send);
     wire(last, send);
   }

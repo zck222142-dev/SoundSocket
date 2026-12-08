@@ -13,6 +13,7 @@ public sealed class AppState : IDisposable
     private readonly SettingsStore _store;
     private AppSettings _settings;
     private Timer? _watchdog;
+    private string _defaultSignature = "";
     private string _deviceSignature = "";
 
     public IAudioBackend Backend { get; }
@@ -51,6 +52,7 @@ public sealed class AppState : IDisposable
             HotkeyProblems = Hotkeys.Apply(_settings.Hotkeys).ToList();
             AutoStart.Apply(_settings.AutoStart);
             _deviceSignature = DeviceSignature();
+            _defaultSignature = DefaultSignature();
             SoundStore.CleanUp(_settings.Graph.Nodes.Where(n => n.Clips != null).SelectMany(n => n.Clips!).Select(c => c.File));
         }
         // Every few seconds: if something failed to open and the device list changed
@@ -91,6 +93,7 @@ public sealed class AppState : IDisposable
         {
             Engine.Start(_settings);
             _deviceSignature = DeviceSignature();
+            _defaultSignature = DefaultSignature();
         }
     }
 
@@ -228,6 +231,19 @@ public sealed class AppState : IDisposable
     {
         try
         {
+            // Windows switched the default speakers/headset or mic (e.g. a headset was plugged in):
+            // nodes set to "default" would keep playing on the old one, so restart onto the new one.
+            var defaults = DefaultSignature();
+            if (defaults != _defaultSignature)
+            {
+                _defaultSignature = defaults;
+                if (UsesDefaultDevice(Settings))
+                {
+                    Log.Info("Default audio device changed. Restarting engine.");
+                    RestartEngine();
+                    return;
+                }
+            }
             if (Engine.NodeErrors.Count == 0) return;
             var sig = DeviceSignature();
             if (sig != _deviceSignature)
@@ -245,10 +261,37 @@ public sealed class AppState : IDisposable
         {
             return string.Join("|", Backend.GetInputs().Select(d => d.Id))
                  + "#" + string.Join("|", Backend.GetOutputs().Select(d => d.Id))
-                 + "#" + string.Join("|", Backend.GetApps().Select(a => a.Id));
+                 + "#" + string.Join("|", Backend.GetApps().Select(a => a.Id))
+                 + "#" + AppTargetsRunning();
         }
         catch { return ""; }
     }
+
+    /// <summary>
+    /// Whether each captured app is running. Apps minimized to the tray (Discord often is) have no
+    /// window, so they're missing from the app list; this still notices them opening.
+    /// </summary>
+    private string AppTargetsRunning()
+    {
+        if (!OperatingSystem.IsWindows()) return "";
+        List<string> ids;
+        lock (_lock) ids = _settings.Graph.Nodes.Where(n => n.Type == NodeTypes.App && !string.IsNullOrEmpty(n.DeviceId)).Select(n => n.DeviceId!).Distinct().ToList();
+        return string.Join("|", ids.Select(id => SoundSocket.Audio.Windows.ProcessLoopbackStream.FindProcess(id) is null ? "0" : "1"));
+    }
+
+    private string DefaultSignature()
+    {
+        try
+        {
+            return (Backend.GetInputs().FirstOrDefault(d => d.IsDefault)?.Id ?? "")
+                 + "#" + (Backend.GetOutputs().FirstOrDefault(d => d.IsDefault)?.Id ?? "");
+        }
+        catch { return _defaultSignature; }
+    }
+
+    private static bool UsesDefaultDevice(AppSettings s) =>
+        (s.MonitorEnabled && BackendFactory.IsDefault(s.MonitorDeviceId))
+        || s.Graph.Nodes.Any(n => n.Type is NodeTypes.Input or NodeTypes.Output or NodeTypes.Loopback && BackendFactory.IsDefault(n.DeviceId));
 
     private static bool SameHotkeys(List<HotkeyBinding> a, List<HotkeyBinding> b) =>
         a.Count == b.Count && a.Zip(b).All(p => p.First.Keys == p.Second.Keys && p.First.Action == p.Second.Action && p.First.Target == p.Second.Target);

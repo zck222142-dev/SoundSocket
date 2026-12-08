@@ -129,6 +129,15 @@ public static class Endpoints
             return Results.Json(new { message = "Your PC will restart in 10 seconds." });
         });
 
+        // Opens Windows' Sound settings (to pick the default speakers/mic).
+        api.MapPost("/system/sound-settings", () =>
+        {
+            if (!OperatingSystem.IsWindows()) return Results.Json(new { message = "Only on Windows." });
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound") { UseShellExecute = true }); }
+            catch (Exception e) { return Results.Json(new { message = $"Couldn't open Sound settings: {e.Message}" }); }
+            return Results.Json(new { message = "Opened Sound settings." });
+        });
+
         // ---- Discord mic plug-in (Windows) ----
         api.MapGet("/micplugin", () =>
         {
