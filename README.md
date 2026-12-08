@@ -1,6 +1,6 @@
 # SoundSocket
 
-Send any audio anywhere on your PC. SoundSocket takes sound from any input (a mic, everything playing on a speaker, or a single app) and sends it to any output, with effect pedals (noise suppression, noise gate, equalizer, compressor, limiter, ducker, stereo tools, delay/echo) you plug in between them like a guitar rig.
+Send any audio anywhere on your PC. SoundSocket takes sound from any input (a mic, everything playing on a speaker, or a single app) and sends it to any output, with 16 effect pedals (noise suppression, gate, EQ, compressor, reverb, voice changer, distortion and more) you plug in between them like a guitar rig.
 
 It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's own audio systems. You don't need to install any drivers.
 
@@ -20,6 +20,14 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
   - 🦆 **Ducker**: music or game audio gets quieter while you talk. Wire your mic into its pink trigger socket.
   - ↔️ **Stereo tools**: mono, left only/right only (fixes one-sided mics), swap, pan, width.
   - 🔁 **Delay / Echo**: echoes, or a plain delay to line audio up with video.
+  - 🏛 **Reverb**: room, hall or bathroom sound.
+  - 🐍 **De-esser**: tames harsh "sss" sounds.
+  - 🎭 **Voice changer**: pitch up or down, plus a robot voice (presets: Deep, Chipmunk, Robot, Monster).
+  - 📏 **Auto-gain**: keeps your volume steady without boosting silence.
+  - 🌀 **Chorus / Flanger / Phaser**: the classic swirly guitar-pedal sounds.
+  - 🔥 **Distortion**: overdrive, fuzz, bitcrusher and radio/walkie-talkie.
+  - 🎚 **Gain / Mixer**: a volume knob; wire several sources in to mix them.
+  - 📊 **Spectrum analyzer**: a live picture of your sound's frequencies.
 - **Big canvas**: drag the background to move around, scroll to zoom, ⤢ to fit everything.
 - **Recorder**: add a Recorder node, wire things into it, press Record. Saves `.wav` files.
 - **Audio monitoring** (optional): hear any source in your headphones with one button.
