@@ -17,16 +17,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Build mic plug-in (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          cmake -S micplugin -B micplugin/build -A x64
-          cmake --build micplugin/build --config Release
-      - name: Build
-        run: dotnet build SoundSocket.sln -c Release
-      - name: Test
-        run: dotnet test SoundSocket.sln -c Release --no-build --logger "console;verbosity=normal"
-
       # VB-Cable by VB-Audio (vb-cable.com), bundled unchanged as their licensing allows.
       # Stop if the setup inside isn't validly signed.
       - name: Get VB-Cable (Windows)
@@ -42,6 +32,16 @@ jobs:
           if ($sig.Status -ne 'Valid') { throw "VB-Cable setup isn't validly signed" }
           "vbcable.zip SHA256: $((Get-FileHash vbcable.zip).Hash)"
 
+      - name: Build mic plug-in (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S micplugin -B micplugin/build -A x64
+          cmake --build micplugin/build --config Release
+      - name: Build
+        run: dotnet build SoundSocket.sln -c Release
+      - name: Test
+        run: dotnet test SoundSocket.sln -c Release --no-build --logger "console;verbosity=normal"
+
       # Trial run of the release packaging, so installer problems show up before a release.
       - name: Package trial (Windows installer)
         if: runner.os == 'Windows'
@@ -49,6 +49,7 @@ jobs:
         run: |
           dotnet publish src/SoundSocket/SoundSocket.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/win-x64
           if (!(Test-Path out/win-x64/MicPlugin/SoundSocketMic.dll)) { throw "Mic plug-in missing from the app folder" }
+          if (!(Test-Path out/win-x64/VBCable/vbcable.zip)) { throw "VB-Cable package missing from the app folder" }
           Compress-Archive -Path out/win-x64/* -DestinationPath SoundSocket-win-x64.zip
           dotnet publish src/SoundSocket.Setup/SoundSocket.Setup.csproj -c Release -r win-x64 `
             --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `

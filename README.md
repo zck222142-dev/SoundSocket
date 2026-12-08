@@ -9,7 +9,7 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
 - **Node graph routing**: drag wires from sources to destinations. One source can go to many outputs, and many sources can mix into one.
 - **Sources**: microphones and line-ins, **speaker capture** (everything playing on an output), **app audio** (just one app), and a **💬 Discord** source for your friends' voices.
 - **🔌 Virtual mic** (shows as **"CABLE Input (VB-Audio Virtual Cable)"** when VB-Cable is installed): Discord or any app hears SoundSocket as a mic.
-  - Windows: the installer can add **VB-Cable** for you; then Discord picks **"CABLE Output"**. (Or try the beta SoundSocket mic plug-in, which needs no extra driver.)
+  - Windows: uses **VB-Cable**, which SoundSocket installs for you. Discord picks **"CABLE Output"** as its mic. Backup option: the SoundSocket mic plug-in (switch it on in Settings).
   - Linux: Discord picks **"SoundSocket Discord Mic"**.
 - **Effect pedals**: each one is its own node with a wire in, a wire out and a footswitch. Chain them like `Mic → Noise suppression → Gate → EQ → Compressor → Headphones`, split one chain to several outputs, or wire several sources into one pedal to mix them.
   - 🧹 **Noise suppression**: learns your background noise (fans, hiss, hum) and removes it.
@@ -68,17 +68,26 @@ Linux doesn't let apps grab keys system-wide, so hotkeys only work while the Sou
 
 ## Limits right now
 
-- **Brand-new virtual devices on Windows** need a signed audio driver, which SoundSocket doesn't have. To get SoundSocket into Discord on Windows, use the mic plug-in instead (Settings → Discord mic plug-in).
+- **Brand-new virtual devices on Windows** need a signed audio driver, so SoundSocket uses VB-Cable for that (one cable is free; more cost about $15 once from VB-Audio).
 - **App audio and the Discord source** need Windows 11 on Windows (Microsoft's per-app capture isn't in Windows 10). On Windows 10, set the app's output to a VB-Cable and add that cable as a Mic / Input node.
 - Mac isn't supported.
 
 ## VB-Cable
 
-On Windows, `SoundSocket-Setup.exe` can also install **VB-Cable**, a virtual audio cable made by VB-Audio ([vb-cable.com](https://vb-cable.com)). It's included unchanged, as VB-Audio's licensing allows, and installed with their own setup. Restart your PC afterwards.
+On Windows, SoundSocket uses **VB-Cable**, a virtual audio cable made by VB-Audio ([vb-cable.com](https://vb-cable.com)), so Discord and other apps can hear it as a mic. It's included unchanged, as VB-Audio's licensing allows, and installed with their own setup:
+
+- New installs: `SoundSocket-Setup.exe` installs it (the box is ticked by default).
+- Already have SoundSocket: **Settings → VB-Cable → Install VB-Cable**.
+
+Restart your PC afterwards. Then add the **🔌 CABLE Input** node, wire your chain into it, and pick **"CABLE Output"** as your mic in Discord.
 
 **VB-CABLE is a donationware, all participations are welcome.** If it's useful to you, consider supporting VB-Audio at [vb-cable.com](https://vb-cable.com).
 
 To remove VB-Cable, run VB-Audio's setup again and choose to remove the driver (or remove it in Device Manager). Uninstalling SoundSocket leaves VB-Cable in place, in case other apps use it.
+
+### Mic plug-in (backup)
+
+If VB-Cable doesn't work for you, switch on **Settings → Mic plug-in (backup)**. It installs a small SoundSocket add-on onto your real mic, so Discord hears SoundSocket through that mic, with no extra driver. Remove it there before uninstalling SoundSocket.
 
 ## Building from source
 

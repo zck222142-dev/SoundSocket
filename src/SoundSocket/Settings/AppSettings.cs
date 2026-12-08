@@ -29,6 +29,9 @@ public sealed class AppSettings
 
     /// <summary>Virtual devices (Linux only for now). Each name makes an output and a matching mic.</summary>
     public List<string> VirtualDevices { get; set; } = [];
+
+    /// <summary>Windows: show the mic plug-in (the backup to VB-Cable) in Settings and node choices.</summary>
+    public bool MicPluginEnabled { get; set; }
 }
 
 public sealed class GraphConfig

@@ -6,3 +6,5 @@ out/
 .vscode/
 *.swp
 TestResults/
+vbcable.zip
+vbcheck/

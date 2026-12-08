@@ -48,6 +48,7 @@ public static class Endpoints
                 vbCable = OperatingSystem.IsWindows() && b is SoundSocket.Audio.Windows.WasapiBackend w && w.FindVbCable() != null,
                 // VB-Cable's real device name, e.g. "CABLE Input (VB-Audio Virtual Cable)"
                 vbCableName = OperatingSystem.IsWindows() && b is SoundSocket.Audio.Windows.WasapiBackend w2 ? w2.FindVbCable()?.Name : null,
+                vbCablePackage = OperatingSystem.IsWindows() && SoundSocket.Audio.Windows.VbCable.HasPackage,
             });
         });
 
@@ -91,6 +92,13 @@ public static class Endpoints
         {
             _ = Task.Run(async () => { await Task.Delay(300); lifetime.StopApplication(); });
             return Results.Json(new { ok = true });
+        });
+
+        // ---- VB-Cable (Windows) ----
+        api.MapPost("/vbcable/install", async () =>
+        {
+            if (!OperatingSystem.IsWindows()) return Results.BadRequest("Windows only.");
+            return Results.Json(new { message = await SoundSocket.Audio.Windows.VbCable.InstallAsync() });
         });
 
         // ---- Discord mic plug-in (Windows) ----

@@ -213,7 +213,7 @@ function deviceList(type) {
     case 'app': return [{ id: 'discord', name: 'Discord (finds it by itself)' }, ...D.apps.filter(a => a.id.toLowerCase() !== 'discord')];
     case 'micsend': return D.isWindows
       ? [...(D.vbCable ? [{ id: 'vbcable', name: 'VB-Cable (Discord picks "CABLE Output")' }] : []),
-         ...D.inputs.map(d => ({ ...d, name: 'Plug-in on: ' + d.name + (PLUG.installed.has(d.id) ? '  ✓' : '') }))]
+         ...(pluginOn() ? D.inputs.map(d => ({ ...d, name: 'Plug-in on: ' + d.name + (PLUG.installed.has(d.id) ? '  ✓' : '') })) : [])]
       : null;
     default: return null;
   }
@@ -276,8 +276,8 @@ function nodeEl(n) {
     if (n.type === 'micsend') body.append(el('div', { class: 'note' }, D.isWindows
       ? (n.deviceId === 'vbcable' ? 'In Discord, pick "CABLE Output" as your input device.'
         : n.deviceId && PLUG.installed.has(n.deviceId) ? 'In Discord, keep this mic selected. It hears what you wire in here.'
-        : D.vbCable ? 'Pick VB-Cable above (easiest), or a mic with the plug-in.'
-        : 'Install VB-Cable with SoundSocket-Setup.exe, or pick a mic and install the plug-in in Settings.')
+        : D.vbCable ? 'Pick VB-Cable above.'
+        : 'VB-Cable isn\'t installed yet: open ⚙ Settings → VB-Cable and press Install.')
       : 'In Discord, pick "SoundSocket Discord Mic" as your input device.'));
     if (n.type === 'app' && n.deviceId === 'discord') body.append(el('div', { class: 'note' },
       D.isWindows ? 'Your friends\' voices. Discord still plays them too; set Discord\'s output to whatever you won\'t double up on.'
@@ -809,7 +809,9 @@ function renderSettings(body) {
     body.append(section('VB-Cable', null, null,
       el('div', { class: D.vbCable ? 'note' : 'problem' }, D.vbCable
         ? '✓ Installed. Add the 🔌 CABLE Input node from the left panel, and pick "CABLE Output" as your mic in Discord.'
-        : 'Not installed. Run SoundSocket-Setup.exe and tick "Also install VB-Cable", then restart your PC.'),
+        : 'Not installed (or your PC needs a restart after installing). It\'s how Discord hears SoundSocket.'),
+      !D.vbCable && D.vbCablePackage
+        ? el('button', { class: 'btn small accent', onclick: installVbCable }, 'Install VB-Cable') : null,
       el('div', { class: 'note' }, 'VB-Cable is a virtual audio cable made by VB-Audio. VB-CABLE is a donationware, all participations are welcome.'),
       el('button', { class: 'btn small', onclick: () => window.open('https://vb-cable.com', '_blank') }, 'vb-cable.com')));
   }
@@ -824,10 +826,16 @@ function renderSettings(body) {
         el('button', { class: `btn small ${m.installed ? 'danger' : 'accent'}`, onclick: () => pluginAction(m.installed ? 'uninstall' : 'install', m) },
           m.installed ? 'Remove' : 'Install')));
     }
-    body.append(section('Discord mic plug-in (beta, alternative to VB-Cable)', null, null,
-      el('div', { class: 'note' }, 'Lets Discord (or any app) hear SoundSocket as your normal mic: no virtual driver needed. Install it on the mic you use in Discord, then wire your chain into a 🔌 Virtual mic node set to that mic. When SoundSocket is closed, the mic works like normal.'),
-      el('div', { class: 'note' }, 'Installing asks for admin once, and Windows sound restarts for a few seconds. "Audio enhancements" must be on for that mic. Remove it here before uninstalling SoundSocket.'),
-      rows.childNodes.length ? rows : el('div', { class: 'note' }, 'No microphones found.')));
+    const toggle = el('label', { class: 'check' },
+      el('input', { type: 'checkbox', checked: pluginOn(), disabled: PLUG.installed.size > 0,
+        onchange: e => { S.micPluginEnabled = e.target.checked; save(); renderNodes(); renderSide(); } }),
+      'Use the mic plug-in (backup if VB-Cable doesn\'t work for you)');
+    body.append(section('Mic plug-in (backup)', null, null, toggle,
+      ...(pluginOn() ? [
+        el('div', { class: 'note' }, 'Lets Discord hear SoundSocket through your real mic, without VB-Cable. Install it on the mic you use in Discord, then set a 🔌 Virtual mic node to "Plug-in on: <that mic>". When SoundSocket is closed, the mic works like normal.'),
+        el('div', { class: 'note' }, 'Installing asks for admin once, and Windows sound restarts for a few seconds. "Audio enhancements" must be on for that mic. Remove it here before uninstalling SoundSocket.'),
+        rows.childNodes.length ? rows : el('div', { class: 'note' }, 'No microphones found.'),
+      ] : [])));
   }
 
   // Virtual devices
@@ -844,7 +852,7 @@ function renderSettings(body) {
       } }, 'Add'))));
   } else {
     body.append(section('Virtual devices', null, null,
-      el('div', { class: 'note' }, 'Windows needs a signed driver for brand-new devices, so SoundSocket uses the Discord mic plug-in above instead: it lets apps hear SoundSocket through your real mic.')));
+      el('div', { class: 'note' }, 'Windows needs a signed driver for brand-new devices, so SoundSocket uses VB-Cable (above) for that.')));
   }
 
   // Updates
@@ -963,6 +971,19 @@ function refreshMicsendButton() {
     : 'Discord picks "SoundSocket Discord Mic" as its mic';
   b.innerHTML = '';
   b.append(el('b', {}, '🔌 ' + title), el('small', {}, hint));
+}
+
+/** The mic plug-in is the backup option: shown only when switched on (or already installed somewhere). */
+const pluginOn = () => !!S.micPluginEnabled || PLUG.installed.size > 0;
+
+async function installVbCable() {
+  if (!confirm('Install VB-Cable (by VB-Audio)?\n\nWindows will ask for admin. Restart your PC afterwards to finish.')) return;
+  toast('Installing VB-Cable… approve the admin prompt.');
+  try { toast((await api('/vbcable/install', 'POST')).message); }
+  catch (e) { toast('Failed: ' + e.message); }
+  await loadDevices();
+  renderNodes();
+  if (side && side.kind === 'settings') renderSide();
 }
 
 // Mic plug-in status (Windows)

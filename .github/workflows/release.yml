@@ -3,7 +3,7 @@
 # Ways to release:
 #  1. Automatic: change <Version> in src/SoundSocket/SoundSocket.csproj and push to main.
 #     If there's no release for that version yet, this builds and publishes one (tag v<version>).
-#  2. Beta: every push to a test branch (e.g. mic-plugin) makes a pre-release v<version>-beta.<n>.
+#  2. Beta: every push to any other branch makes a pre-release v<version>-beta.<n>.
 #     The in-app Update button ignores pre-releases, so only people who install them get them.
 #  3. By hand: publish a release on GitHub; this builds the files and attaches them.
 #
@@ -12,7 +12,7 @@ name: Release
 
 on:
   push:
-    branches: [main, mic-plugin]
+    branches: ['**']
   release:
     types: [published]
   workflow_dispatch:
@@ -95,6 +95,21 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      # VB-Cable by VB-Audio (vb-cable.com), bundled unchanged as their licensing allows.
+      # Stop if the setup inside isn't validly signed.
+      - name: Get VB-Cable (Windows)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip" -OutFile vbcable.zip
+          Expand-Archive vbcable.zip -DestinationPath vbcheck -Force
+          $exe = Get-ChildItem vbcheck -Recurse -Filter VBCABLE_Setup_x64.exe | Select-Object -First 1
+          if (!$exe) { throw "VBCABLE_Setup_x64.exe isn't in the VB-Cable package" }
+          $sig = Get-AuthenticodeSignature $exe.FullName
+          "VB-Cable setup signature: $($sig.Status) / $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw "VB-Cable setup isn't validly signed" }
+          "vbcable.zip SHA256: $((Get-FileHash vbcable.zip).Hash)"
+
       - name: Build mic plug-in (Windows)
         if: matrix.rid == 'win-x64'
         run: |
@@ -111,22 +126,9 @@ jobs:
       - name: Package (Windows)
         if: matrix.rid == 'win-x64'
         shell: pwsh
-        run: Compress-Archive -Path out/win-x64/* -DestinationPath SoundSocket-win-x64.zip
-
-      # VB-Cable by VB-Audio (vb-cable.com), bundled unchanged as their licensing allows.
-      # Stop if the setup inside isn't validly signed.
-      - name: Get VB-Cable (Windows)
-        if: matrix.rid == 'win-x64'
-        shell: pwsh
         run: |
-          Invoke-WebRequest "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip" -OutFile vbcable.zip
-          Expand-Archive vbcable.zip -DestinationPath vbcheck -Force
-          $exe = Get-ChildItem vbcheck -Recurse -Filter VBCABLE_Setup_x64.exe | Select-Object -First 1
-          if (!$exe) { throw "VBCABLE_Setup_x64.exe isn't in the VB-Cable package" }
-          $sig = Get-AuthenticodeSignature $exe.FullName
-          "VB-Cable setup signature: $($sig.Status) / $($sig.SignerCertificate.Subject)"
-          if ($sig.Status -ne 'Valid') { throw "VB-Cable setup isn't validly signed" }
-          "vbcable.zip SHA256: $((Get-FileHash vbcable.zip).Hash)"
+          if (!(Test-Path out/win-x64/VBCable/vbcable.zip)) { throw "VB-Cable package missing from the app folder" }
+          Compress-Archive -Path out/win-x64/* -DestinationPath SoundSocket-win-x64.zip
 
       # The installer: the app's files go inside SoundSocket-Setup.exe.
       # (The zip above is still published: the in-app Update button uses it.)

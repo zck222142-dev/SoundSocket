@@ -26,6 +26,15 @@
   <PropertyGroup>
     <MicPluginDll>$(MSBuildThisFileDirectory)..\..\micplugin\build\Release\SoundSocketMic.dll</MicPluginDll>
   </PropertyGroup>
+  <!-- VB-Cable by VB-Audio (vb-cable.com), shipped unchanged next to the app (the build downloads it). -->
+  <PropertyGroup>
+    <VbCablePackage>$(MSBuildThisFileDirectory)..\..\vbcable.zip</VbCablePackage>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(VbCablePackage)')">
+    <None Include="$(VbCablePackage)" Link="VBCable\vbcable.zip" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
   <ItemGroup Condition="Exists('$(MicPluginDll)')">
     <None Include="$(MicPluginDll)" Link="MicPlugin\SoundSocketMic.dll" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
