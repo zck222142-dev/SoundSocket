@@ -76,7 +76,8 @@ public sealed class Reverb
     {
         for (int i = 0; i + 1 < x.Length; i += 2)
         {
-            float input = (x[i] + x[i + 1]) * 0.015f;
+            // the tiny constant keeps the echo tails away from "denormal" numbers, which are very slow for the CPU
+            float input = (x[i] + x[i + 1]) * 0.015f + 1e-18f;
             float l = 0, r = 0;
             for (int k = 0; k < _combL.Length; k++) { l += _combL[k].Process(input); r += _combR[k].Process(input); }
             for (int k = 0; k < _apL.Length; k++) { l = _apL[k].Process(l); r = _apR[k].Process(r); }
@@ -288,8 +289,9 @@ public sealed class Modulation
                 double dR = (baseMs + swingMs * _depth * (lfoR + 1) / 2) * AudioFormat.SampleRate / 1000;
                 float dl = Read(_bufL, dL), dr = Read(_bufR, dR);
                 float fb = flanger ? _feedback : 0f;
-                _bufL[_write] = inL + dl * fb;
-                _bufR[_write] = inR + dr * fb;
+                float wl = inL + dl * fb, wr = inR + dr * fb;
+                _bufL[_write] = wl is > -1e-20f and < 1e-20f ? 0 : wl;
+                _bufR[_write] = wr is > -1e-20f and < 1e-20f ? 0 : wr;
                 if (++_write == MaxDelay) _write = 0;
                 wetL = dl * (1 - fb); // same idea: keep the peak level in check
                 wetR = dr * (1 - fb);
@@ -318,7 +320,8 @@ public sealed class Modulation
         for (int s = 0; s < state.Length; s++)
         {
             float y = a * x + state[s];
-            state[s] = x - a * y;
+            float st = x - a * y;
+            state[s] = st is > -1e-20f and < 1e-20f ? 0 : st; // flush denormals
             x = y;
         }
         return x;

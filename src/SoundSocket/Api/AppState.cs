@@ -50,7 +50,7 @@ public sealed class AppState : IDisposable
             VirtualDeviceProblems = Backend.EnsureVirtualDevices(_settings.VirtualDevices).ToList();
             Engine.Start(_settings);
             HotkeyProblems = Hotkeys.Apply(_settings.Hotkeys).ToList();
-            AutoStart.Apply(_settings.AutoStart);
+            AutoStart.Apply(_settings.AutoStart, _settings.StartInBackground);
             _deviceSignature = DeviceSignature();
             _defaultSignature = DefaultSignature();
             SoundStore.CleanUp(_settings.Graph.Nodes.Where(n => n.Clips != null).SelectMany(n => n.Clips!).Select(c => c.File));
@@ -69,7 +69,8 @@ public sealed class AppState : IDisposable
             incoming.Port = old.Port; // port changes need a restart; set it in the file
             _settings = incoming;
             Revision++;
-            _store.Save(incoming);
+            try { _store.Save(incoming); }
+            catch (Exception e) { Log.Error($"Couldn't save settings: {e.Message}"); } // keep going: the audio still updates
 
             if (!old.VirtualDevices.SequenceEqual(incoming.VirtualDevices))
             {
@@ -83,7 +84,8 @@ public sealed class AppState : IDisposable
             if (!SameHotkeys(old.Hotkeys, incoming.Hotkeys))
                 HotkeyProblems = Hotkeys.Apply(incoming.Hotkeys).ToList();
 
-            if (old.AutoStart != incoming.AutoStart) AutoStart.Apply(incoming.AutoStart);
+            if (old.AutoStart != incoming.AutoStart || old.StartInBackground != incoming.StartInBackground)
+                AutoStart.Apply(incoming.AutoStart, incoming.StartInBackground);
         }
     }
 
@@ -111,17 +113,13 @@ public sealed class AppState : IDisposable
                 var files = Engine.SetRecording(!Engine.IsRecording);
                 return Engine.IsRecording ? $"Recording ({files.Count} file{(files.Count == 1 ? "" : "s")})." : "Recording saved.";
 
-            case HotkeyActions.ToggleMute:
-            case HotkeyActions.ToggleMonitor:
-            case HotkeyActions.ToggleLink:
             case HotkeyActions.Scene:
             {
                 var st = Settings;
                 var scene = st.Scenes.FirstOrDefault(x => x.Id == target);
                 if (scene == null) return "That scene doesn't exist anymore.";
-                scene.ApplyTo(st.Graph);
-                st.ActiveScene = scene.Id;
-                Update(st);
+                var id = scene.Id;
+                ApplyAction(st, x => { var sc = x.Scenes.FirstOrDefault(y => y.Id == id) ?? scene; sc.ApplyTo(x.Graph); x.ActiveScene = id; });
                 return $"Scene: {scene.Name}";
             }
 
@@ -146,15 +144,18 @@ public sealed class AppState : IDisposable
             case HotkeyActions.MuteAll:
             {
                 var st = Settings;
-                st.MuteAll = !st.MuteAll;
-                Update(st);
-                return st.MuteAll ? "Everything muted." : "Unmuted.";
+                bool v = !st.MuteAll;
+                ApplyAction(st, x => x.MuteAll = v);
+                return v ? "Everything muted." : "Unmuted.";
             }
 
             case HotkeyActions.PushToTalk:
             case HotkeyActions.PushToMute:
                 return Hold(action, target, true); // a plain press (e.g. from a button) = pressed
 
+            case HotkeyActions.ToggleMute:
+            case HotkeyActions.ToggleMonitor:
+            case HotkeyActions.ToggleLink:
             case HotkeyActions.ToggleBypass:
             case HotkeyActions.ToggleSwitch:
             case HotkeyActions.FaderUp:
@@ -164,17 +165,19 @@ public sealed class AppState : IDisposable
                 {
                     var link = s.Graph.Links.FirstOrDefault(l => l.Id == target);
                     if (link == null) return "That wire doesn't exist anymore.";
-                    link.Muted = !link.Muted;
-                    Update(s);
-                    return link.Muted ? "Wire muted." : "Wire unmuted.";
+                    bool lm = !link.Muted;
+                    var linkId = link.Id;
+                    ApplyAction(s, x => { if (x.Graph.Links.FirstOrDefault(l => l.Id == linkId) is { } l) l.Muted = lm; });
+                    return lm ? "Wire muted." : "Wire unmuted.";
                 }
                 var node = s.Graph.Nodes.FirstOrDefault(n => n.Id == target);
                 if (node == null) return "That node doesn't exist anymore.";
                 if (action == HotkeyActions.ToggleSwitch && node.Type == NodeTypes.Switch)
                 {
-                    node.Fx.Switch.On = !node.Fx.Switch.On;
-                    Update(s);
-                    return $"{node.Name}: {(node.Fx.Switch.On ? "on (audio passes)" : "off (silent)")}";
+                    bool on = !node.Fx.Switch.On;
+                    var nid = node.Id;
+                    ApplyAction(s, x => { if (NodeIn(x, nid) is { } nn) nn.Fx.Switch.On = on; });
+                    return $"{node.Name}: {(on ? "on (audio passes)" : "off (silent)")}";
                 }
                 if (node.Type == NodeTypes.Fader && action is HotkeyActions.ToggleSwitch or HotkeyActions.FaderUp or HotkeyActions.FaderDown)
                 {
@@ -190,24 +193,28 @@ public sealed class AppState : IDisposable
                         f.Level = Math.Round(Math.Clamp(f.Level + step, 0, 1), 3);
                         if (f.Level > 0.001) f.LastLevel = f.Level;
                     }
-                    Update(s);
-                    return $"{node.Name}: {Math.Round(f.Level * 100)}%";
+                    double lvl = f.Level, last = f.LastLevel;
+                    var fid = node.Id;
+                    ApplyAction(s, x => { if (NodeIn(x, fid) is { } nn) { nn.Fx.Fader.Level = lvl; nn.Fx.Fader.LastLevel = last; } });
+                    return $"{node.Name}: {Math.Round(lvl * 100)}%";
                 }
                 if (action is HotkeyActions.ToggleSwitch or HotkeyActions.FaderUp or HotkeyActions.FaderDown)
                     return "That hotkey needs a Switch or Slider pedal.";
                 if (action == HotkeyActions.ToggleBypass)
                 {
                     if (!NodeTypes.IsEffect(node.Type)) return "That isn't a pedal.";
-                    node.Bypass = !node.Bypass;
-                    Update(s);
-                    return $"{node.Name}: {(node.Bypass ? "bypassed" : "on")}";
+                    bool bp = !node.Bypass;
+                    var bid = node.Id;
+                    ApplyAction(s, x => { if (NodeIn(x, bid) is { } nn) nn.Bypass = bp; });
+                    return $"{node.Name}: {(bp ? "bypassed" : "on")}";
                 }
-                if (action == HotkeyActions.ToggleMute) node.Muted = !node.Muted;
-                else node.Monitor = !node.Monitor;
-                Update(s);
-                return action == HotkeyActions.ToggleMute
-                    ? $"{node.Name}: {(node.Muted ? "muted" : "unmuted")}"
-                    : $"{node.Name}: monitor {(node.Monitor ? "on" : "off")}";
+                bool isMute = action == HotkeyActions.ToggleMute;
+                bool val = isMute ? !node.Muted : !node.Monitor;
+                var mid = node.Id;
+                ApplyAction(s, x => { if (NodeIn(x, mid) is { } nn) { if (isMute) nn.Muted = val; else nn.Monitor = val; } });
+                return isMute
+                    ? $"{node.Name}: {(val ? "muted" : "unmuted")}"
+                    : $"{node.Name}: monitor {(val ? "on" : "off")}";
 
             default:
                 return $"Unknown action \"{action}\".";
@@ -222,9 +229,46 @@ public sealed class AppState : IDisposable
         if (node == null) return "Pick a Switch pedal.";
         bool on = action == HotkeyActions.PushToTalk ? down : !down;
         if (node.Fx.Switch.On == on) return "";
-        node.Fx.Switch.On = on;
-        Update(s);
+        var id = node.Id;
+        ApplyAction(s, x => { if (NodeIn(x, id) is { } nn) nn.Fx.Switch.On = on; });
         return $"{node.Name}: {(on ? "on" : "off")}";
+    }
+
+    private static NodeConfig? NodeIn(AppSettings s, string id) => s.Graph.Nodes.FirstOrDefault(n => n.Id == id);
+
+    /// <summary>
+    /// Hotkeys and buttons change settings on the server, while the window may still be holding an
+    /// older copy that it's about to save. Each action is remembered (as "set X to this value") so a
+    /// save from the window that hadn't seen it yet gets the action put back on top, instead of
+    /// quietly undoing it (e.g. cutting off push-to-talk while you move a knob).
+    /// </summary>
+    private readonly List<(int Revision, Action<AppSettings> Redo)> _actionLog = [];
+
+    private void ApplyAction(AppSettings _, Action<AppSettings> change)
+    {
+        lock (_lock)
+        {
+            // Apply to the latest settings (not the copy the action looked at), so nothing else is lost.
+            var s = SettingsStore.Clone(_settings);
+            change(s);
+            Update(s);
+            _actionLog.Add((Revision, change));
+            if (_actionLog.Count > 200) _actionLog.RemoveRange(0, _actionLog.Count - 200);
+        }
+    }
+
+    /// <summary>A save from the window. Returns true if actions it hadn't seen were put back on top.</summary>
+    public bool UpdateFromWindow(AppSettings incoming, int? baseRevision)
+    {
+        lock (_lock)
+        {
+            bool rebased = false;
+            if (baseRevision is int b && b < Revision)
+                foreach (var (rev, redo) in _actionLog)
+                    if (rev > b) { try { redo(incoming); rebased = true; } catch (Exception e) { Log.Warn($"Re-applying an action: {e.Message}"); } }
+            Update(incoming);
+            return rebased;
+        }
     }
 
     private void Watchdog()

@@ -45,8 +45,21 @@ public sealed class SettingsStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var tmp = _path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Json));
-            File.Move(tmp, _path, overwrite: true);
+            var json = JsonSerializer.Serialize(settings, Json);
+            // Antivirus or a backup tool can hold the file for a moment: retry briefly.
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, _path, overwrite: true);
+                    return;
+                }
+                catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 10)
+                {
+                    Thread.Sleep(50);
+                }
+            }
         }
     }
 
@@ -162,6 +175,18 @@ public sealed class SettingsStore
         s.Hotkeys ??= [];
         s.VirtualDevices ??= [];
         s.Scenes ??= [];
+        // Shared or hand-edited setups can have missing/duplicate ids or broken entries.
+        s.Graph.Nodes.RemoveAll(n => n == null || string.IsNullOrWhiteSpace(n.Type));
+        s.Graph.Links.RemoveAll(l => l == null || string.IsNullOrEmpty(l.From) || string.IsNullOrEmpty(l.To));
+        s.Hotkeys.RemoveAll(h => h == null);
+        s.Scenes.RemoveAll(sc => sc == null);
+        foreach (var n in s.Graph.Nodes) if (string.IsNullOrWhiteSpace(n.Id)) n.Id = Guid.NewGuid().ToString("n")[..8];
+        var linkIds = new HashSet<string>();
+        foreach (var l in s.Graph.Links)
+            if (string.IsNullOrWhiteSpace(l.Id) || !linkIds.Add(l.Id)) { l.Id = Guid.NewGuid().ToString("n")[..8]; linkIds.Add(l.Id); }
+        var sceneIds = new HashSet<string>();
+        foreach (var sc in s.Scenes)
+            if (string.IsNullOrWhiteSpace(sc.Id) || !sceneIds.Add(sc.Id)) { sc.Id = Guid.NewGuid().ToString("n")[..8]; sceneIds.Add(sc.Id); }
         foreach (var sc in s.Scenes) { sc.Nodes ??= []; sc.Links ??= []; sc.Name ??= "Scene"; }
         if (s.ActiveScene != null && s.Scenes.All(sc => sc.Id != s.ActiveScene)) s.ActiveScene = null;
         foreach (var n in s.Graph.Nodes)

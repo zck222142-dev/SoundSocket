@@ -251,9 +251,29 @@ internal sealed class ClockedStream : IAudioStream
         _thread.Start();
     }
 
+    private string? _path;
+    private int _part;
+
     public void StartRecording(string path)
     {
-        lock (_lock) _wav ??= new WavWriter(path, AudioFormat.SampleRate, AudioFormat.Channels);
+        lock (_lock)
+        {
+            if (_wav != null) return;
+            _path = path;
+            _part = 1;
+            _wav = new WavWriter(path, AudioFormat.SampleRate, AudioFormat.Channels);
+        }
+    }
+
+    /// <summary>Very long recordings: continue in "name (part 2).wav" before the 4 GB WAV limit.</summary>
+    private void RollOverIfFull()
+    {
+        if (_wav == null || _path == null || _wav.DataBytes < WavWriter.MaxDataBytes) return;
+        _wav.Dispose();
+        _part++;
+        var next = Path.Combine(Path.GetDirectoryName(_path)!, $"{Path.GetFileNameWithoutExtension(_path)} (part {_part}).wav");
+        _wav = new WavWriter(next, AudioFormat.SampleRate, AudioFormat.Channels);
+        Log.Info($"Recording continues in {next}");
     }
 
     public void StopRecording()
@@ -282,7 +302,7 @@ internal sealed class ClockedStream : IAudioStream
                 while (due >= chunkFrames && _run)
                 {
                     _callback(buf);
-                    lock (_lock) _wav?.Write(buf);
+                    lock (_lock) { _wav?.Write(buf); RollOverIfFull(); }
                     framesDone += chunkFrames;
                     due -= chunkFrames;
                 }
@@ -653,7 +673,11 @@ public sealed class AudioEngine : IDisposable
                 Directory.CreateDirectory(_recordingsDir);
                 var name = string.IsNullOrWhiteSpace(sink.Node.Name) ? "Recording" : sink.Node.Name;
                 foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-                var path = Path.Combine(_recordingsDir, $"{name} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.wav");
+                var stamp = $"{name} {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
+                var path = Path.Combine(_recordingsDir, stamp + ".wav");
+                // Two recorders with the same name started together must not overwrite each other.
+                for (int k = 2; File.Exists(path) || CurrentRecordings.Contains(path); k++)
+                    path = Path.Combine(_recordingsDir, $"{stamp} ({k}).wav");
                 rec.StartRecording(path);
                 CurrentRecordings.Add(path);
                 Log.Info($"Recording to {path}");

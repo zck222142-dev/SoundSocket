@@ -108,6 +108,12 @@ public sealed class Biquad
         // Flush tiny numbers so the CPU doesn't slow down on denormals.
         _z1L = Math.Abs(z1L) < 1e-20 ? 0 : z1L; _z2L = Math.Abs(z2L) < 1e-20 ? 0 : z2L;
         _z1R = Math.Abs(z1R) < 1e-20 ? 0 : z1R; _z2R = Math.Abs(z2R) < 1e-20 ? 0 : z2R;
+        // If the filter ever blew up (NaN/infinity), reset it instead of staying broken.
+        if (!double.IsFinite(_z1L + _z2L + _z1R + _z2R))
+        {
+            _z1L = _z2L = _z1R = _z2R = 0;
+            x.Clear();
+        }
     }
 
     /// <summary>Filters only the left (0) or right (1) channel; the other is left alone.</summary>
@@ -125,6 +131,7 @@ public sealed class Biquad
         }
         if (Math.Abs(z1) < 1e-20) z1 = 0;
         if (Math.Abs(z2) < 1e-20) z2 = 0;
+        if (!double.IsFinite(z1 + z2)) { z1 = z2 = 0; for (int i = ch; i < x.Length; i += 2) x[i] = 0; }
         if (ch == 0) { _z1L = z1; _z2L = z2; } else { _z1R = z1; _z2R = z2; }
     }
 
@@ -655,8 +662,10 @@ public sealed class Delay
             }
             else
             {
-                _bufL[_write] = inL + dl * _feedback;
-                _bufR[_write] = inR + dr * _feedback;
+                float wl = inL + dl * _feedback, wr = inR + dr * _feedback;
+                // flush tiny leftovers of the echo tail (they make the CPU very slow)
+                _bufL[_write] = wl is > -1e-20f and < 1e-20f ? 0 : wl;
+                _bufR[_write] = wr is > -1e-20f and < 1e-20f ? 0 : wr;
                 x[i] = inL + dl * _mix;
                 x[i + 1] = inR + dr * _mix;
             }
@@ -717,8 +726,18 @@ public sealed class PedalProcessor
 
     public string Type => _type;
 
-    public void Update(FxConfig cfg)
+    private FxConfig? _pending;
+
+    /// <summary>
+    /// New settings. They're picked up by the audio thread at the start of its next block, so a
+    /// filter is never changed halfway through processing (which could break it until a restart).
+    /// </summary>
+    public void Update(FxConfig cfg) => Volatile.Write(ref _pending, cfg);
+
+    private void ApplyPending()
     {
+        var cfg = Interlocked.Exchange(ref _pending, null);
+        if (cfg == null) return;
         _gate?.Update(cfg.Gate);
         _eq?.Update(cfg.Eq);
         _comp?.Update(cfg.Compressor);
@@ -761,6 +780,7 @@ public sealed class PedalProcessor
 
     public void Process(Span<float> x)
     {
+        ApplyPending();
         _gate?.Process(x);
         _eqBefore?.Process(x);
         _eq?.Process(x);

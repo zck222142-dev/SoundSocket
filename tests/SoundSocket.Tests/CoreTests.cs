@@ -904,3 +904,114 @@ public class ExpertModeTests
         Assert.AreEqual(1, eq.Compressor.Mix);
     }
 }
+
+[TestClass]
+public class BugScrubTests
+{
+    private static (AppState State, string Path) NewState()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ss-scrub-{Guid.NewGuid():n}.json");
+        var store = new SettingsStore(path);
+        var s = SettingsStore.Normalize(new AppSettings());
+        s.Graph.Links.Add(new LinkConfig { Id = "w1", From = "mic", To = "speakers" });
+        s = SettingsStore.Normalize(s);
+        return (new SoundSocket.Api.AppState(store, s, new SoundSocket.Audio.NullBackend()), path);
+    }
+
+    [TestMethod]
+    public void MuteMonitorAndWireHotkeysWork()
+    {
+        var (st, path) = NewState();
+        try
+        {
+            StringAssert.Contains(st.RunAction(HotkeyActions.ToggleMute, "mic"), "muted");
+            Assert.IsTrue(st.Settings.Graph.Nodes.First(n => n.Id == "mic").Muted);
+            StringAssert.Contains(st.RunAction(HotkeyActions.ToggleMonitor, "mic"), "monitor on");
+            Assert.IsTrue(st.Settings.Graph.Nodes.First(n => n.Id == "mic").Monitor);
+            StringAssert.Contains(st.RunAction(HotkeyActions.ToggleLink, "w1"), "Wire muted");
+            Assert.IsTrue(st.Settings.Graph.Links.First(l => l.Id == "w1").Muted);
+        }
+        finally { st.Dispose(); File.Delete(path); }
+    }
+
+    [TestMethod]
+    public void WindowSaveDoesNotUndoAHotkey()
+    {
+        var (st, path) = NewState();
+        try
+        {
+            int seen = st.Revision;
+            var windowCopy = st.Settings;                       // the window's copy
+            st.RunAction(HotkeyActions.ToggleMute, "mic");      // a hotkey meanwhile
+            windowCopy.Graph.Nodes.First(n => n.Id == "speakers").GainDb = -6; // the user moves a knob
+            bool rebased = st.UpdateFromWindow(windowCopy, seen);
+            var now = st.Settings;
+            Assert.IsTrue(rebased);
+            Assert.IsTrue(now.Graph.Nodes.First(n => n.Id == "mic").Muted, "the hotkey's mute must survive");
+            Assert.AreEqual(-6, now.Graph.Nodes.First(n => n.Id == "speakers").GainDb, "and so must the knob");
+
+            // A window that has seen everything just saves normally.
+            var fresh = st.Settings;
+            fresh.Graph.Nodes.First(n => n.Id == "mic").Muted = false;
+            Assert.IsFalse(st.UpdateFromWindow(fresh, st.Revision));
+            Assert.IsFalse(st.Settings.Graph.Nodes.First(n => n.Id == "mic").Muted);
+        }
+        finally { st.Dispose(); File.Delete(path); }
+    }
+
+    [TestMethod]
+    public void RecordingIsPlayableBeforeItsClosed()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ss-rec-{Guid.NewGuid():n}.wav");
+        var w = new WavWriter(path, 48000, 2);
+        try
+        {
+            var second = new float[48000 * 2];
+            for (int i = 0; i < 3; i++) w.Write(second);
+            // Read the header while it's still recording (as if the PC had crashed now).
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var head = new byte[44];
+            fs.ReadExactly(head);
+            int dataSize = BitConverter.ToInt32(head, 40);
+            Assert.IsTrue(dataSize >= 2 * 48000 * 4, $"header says {dataSize} bytes");
+        }
+        finally { w.Dispose(); File.Delete(path); }
+    }
+
+    [TestMethod]
+    public void MoreKeysCanBeHotkeys()
+    {
+        Assert.AreEqual(0x14u, KeyCombo.Parse("CapsLock")!.Value.VirtualKey);
+        Assert.AreEqual(0x09u, KeyCombo.Parse("Tab")!.Value.VirtualKey);
+        Assert.AreEqual(0x6Bu, KeyCombo.Parse("NumAdd")!.Value.VirtualKey);
+        Assert.AreEqual(0x61u, KeyCombo.Parse("Num1")!.Value.VirtualKey);
+        Assert.IsNull(KeyCombo.Parse("Num12"));
+    }
+
+    [TestMethod]
+    public void BrokenIdsInSharedSetupsAreFixed()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "", Type = NodeTypes.Gain });
+        s.Graph.Links.Add(new LinkConfig { Id = "same", From = "mic", To = "speakers" });
+        s.Graph.Nodes.Add(new NodeConfig { Id = "out2", Type = NodeTypes.Output });
+        s.Graph.Links.Add(new LinkConfig { Id = "same", From = "mic", To = "out2" });
+        s.Scenes.Add(new SceneConfig { Id = "x" });
+        s.Scenes.Add(new SceneConfig { Id = "x" });
+        SettingsStore.Normalize(s);
+        Assert.IsTrue(s.Graph.Nodes.All(n => !string.IsNullOrEmpty(n.Id)));
+        Assert.AreEqual(s.Graph.Links.Count, s.Graph.Links.Select(l => l.Id).Distinct().Count());
+        Assert.AreEqual(2, s.Scenes.Select(x => x.Id).Distinct().Count());
+        _ = SceneConfig.Capture("ok", s.Graph); // used to crash on duplicate wire ids
+    }
+
+    [TestMethod]
+    public void PedalSettingsApplyOnTheAudioThread()
+    {
+        var p = new PedalProcessor(NodeTypes.Gain);
+        p.Update(new FxConfig { Gain = new GainConfig { GainDb = -6 } });
+        var x = new float[] { 1, 1 };
+        p.Process(x); // picked up at the start of the block
+        Assert.AreEqual(Db.ToGain(-6), x[0], 1e-4);
+    }
+}

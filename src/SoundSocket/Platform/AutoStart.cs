@@ -14,11 +14,12 @@ public static class AutoStart
             ? c : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"),
             "autostart", "soundsocket.desktop");
 
-    public static void Apply(bool enabled)
+    /// <param name="background">Start without opening the window ("keep the window closed").</param>
+    public static void Apply(bool enabled, bool background = true)
     {
         try
         {
-            var command = $"\"{AppPaths.ExePath}\" --background";
+            var command = $"\"{AppPaths.ExePath}\"" + (background ? " --background" : "");
             if (OperatingSystem.IsWindows())
             {
                 using var key = Registry.CurrentUser.CreateSubKey(RunKey);

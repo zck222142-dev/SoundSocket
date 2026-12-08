@@ -51,6 +51,10 @@ public sealed class Updater
         }
     }
 
+    /// <summary>True for beta builds (version like 0.9.0-beta.3).</summary>
+    public static bool IsBeta =>
+        Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0].Contains('-') == true;
+
     /// <summary>"v1.2.3", "1.2.3+abc", "1.2.3-beta" → 1.2.3</summary>
     public static Version? ParseVersion(string? s)
     {
@@ -90,7 +94,9 @@ public sealed class Updater
             _latest = rel;
             Status.Latest = latest?.ToString(3) ?? rel.TagName;
             Status.Notes = rel.Body;
-            Status.Available = latest != null && latest > CurrentVersion && rel.Assets.Any(a => a.Name == AssetName);
+            // A beta (e.g. 0.9.0-beta.3) also gets the finished 0.9.0 when it's out.
+            bool newer = latest != null && (latest > CurrentVersion || (latest == CurrentVersion && IsBeta));
+            Status.Available = newer && rel.Assets.Any(a => a.Name == AssetName);
             Status.Error = null;
         }
         catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)

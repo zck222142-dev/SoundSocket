@@ -47,6 +47,7 @@ using (var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(1) })
     // Only one SoundSocket at a time. If the same or a newer version is already running, just open
     // its window. If an OLDER one is still running (an update didn't close it), close it and take over.
     string? running = null;
+    bool closedOld = false;
     try
     {
         var ping = await probe.GetAsync(url + "api/ping");
@@ -66,6 +67,7 @@ using (var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(1) })
                 return 0;
             }
             Log.Info($"An older SoundSocket ({running ?? "unknown version"}) is still running. Closing it.");
+            closedOld = true;
             try { await probe.PostAsync(url + "api/quit", null); } catch { }
             for (int i = 0; i < 20; i++) // up to 10 seconds to close by itself
             {
@@ -79,7 +81,7 @@ using (var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(1) })
 
     // Right after an update, or when an old copy was found: make sure no old SoundSocket is left
     // (it could still hold the audio devices or the web page port).
-    if (updated || running != null) Instances.CloseOthers();
+    if (updated || closedOld) Instances.CloseOthers();
 }
 
 Log.Info($"SoundSocket {SoundSocket.Update.Updater.CurrentVersion} starting{(updated ? " (just updated)" : "")}.");

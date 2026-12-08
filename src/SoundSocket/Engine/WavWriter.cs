@@ -11,6 +11,11 @@ public sealed class WavWriter : IDisposable
     private long _dataBytes;
     private byte[] _scratch = new byte[8192];
     private bool _disposed;
+    private long _sinceHeader;
+
+    /// <summary>WAV files can't be bigger than 4 GB; start a new file before this.</summary>
+    public const long MaxDataBytes = 3_900_000_000;
+    public long DataBytes => _dataBytes;
 
     public string Path { get; }
 
@@ -51,6 +56,26 @@ public sealed class WavWriter : IDisposable
         }
         _bw.Write(_scratch, 0, bytes);
         _dataBytes += bytes;
+        // Every ~2 seconds, fill in the real length so the file plays even if the PC crashes.
+        _sinceHeader += bytes;
+        if (_sinceHeader >= 2 * 48000 * 2 * _channels)
+        {
+            _sinceHeader = 0;
+            WriteSizes();
+        }
+    }
+
+    private void WriteSizes()
+    {
+        _bw.Flush();
+        long pos = _fs.Position;
+        uint data = (uint)Math.Min(_dataBytes, uint.MaxValue - 36);
+        _fs.Seek(4, SeekOrigin.Begin);
+        _bw.Write(36 + data);
+        _fs.Seek(40, SeekOrigin.Begin);
+        _bw.Write(data);
+        _bw.Flush();
+        _fs.Seek(pos, SeekOrigin.Begin);
     }
 
     public void Dispose()
@@ -59,13 +84,7 @@ public sealed class WavWriter : IDisposable
         _disposed = true;
         try
         {
-            _bw.Flush();
-            uint data = (uint)Math.Min(_dataBytes, uint.MaxValue - 36);
-            _fs.Seek(4, SeekOrigin.Begin);
-            _bw.Write(36 + data);
-            _fs.Seek(40, SeekOrigin.Begin);
-            _bw.Write(data);
-            _bw.Flush();
+            WriteSizes();
         }
         finally
         {

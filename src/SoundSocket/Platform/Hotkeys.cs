@@ -15,6 +15,8 @@ public readonly record struct KeyCombo(bool Ctrl, bool Alt, bool Shift, bool Win
         ["Minus"] = 0xBD, ["Equal"] = 0xBB, ["Comma"] = 0xBC, ["Period"] = 0xBE, ["Slash"] = 0xBF,
         ["Semicolon"] = 0xBA, ["Quote"] = 0xDE, ["BracketLeft"] = 0xDB, ["BracketRight"] = 0xDD, ["Backslash"] = 0xDC,
         ["Backquote"] = 0xC0,
+        ["CapsLock"] = 0x14, ["Tab"] = 0x09, ["Enter"] = 0x0D, ["Backspace"] = 0x08,
+        ["NumAdd"] = 0x6B, ["NumSubtract"] = 0x6D, ["NumMultiply"] = 0x6A, ["NumDivide"] = 0x6F, ["NumDecimal"] = 0x6E,
         ["VolumeMute"] = 0xAD, ["VolumeDown"] = 0xAE, ["VolumeUp"] = 0xAF,
         ["MediaNext"] = 0xB0, ["MediaPrev"] = 0xB1, ["MediaStop"] = 0xB2, ["MediaPlayPause"] = 0xB3,
     };
@@ -38,7 +40,7 @@ public readonly record struct KeyCombo(bool Ctrl, bool Alt, bool Shift, bool Win
             if (vk != 0) return null; // two normal keys
             if (p.Length == 1 && char.IsAsciiLetterOrDigit(p[0])) vk = char.ToUpperInvariant(p[0]);
             else if ((p[0] is 'F' or 'f') && int.TryParse(p[1..], out int f) && f is >= 1 and <= 24) vk = (uint)(0x70 + f - 1);
-            else if (p.StartsWith("Num", StringComparison.OrdinalIgnoreCase) && int.TryParse(p[3..], out int n) && n is >= 0 and <= 9) vk = (uint)(0x60 + n);
+            else if (p.StartsWith("Num", StringComparison.OrdinalIgnoreCase) && p.Length == 4 && int.TryParse(p[3..], out int n) && n is >= 0 and <= 9) vk = (uint)(0x60 + n);
             else if (Named.TryGetValue(p, out var named)) vk = named;
             else return null;
         }
@@ -203,10 +205,14 @@ public sealed class WindowsHotkeys : IHotkeyService
         return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
     }
 
+    /// <summary>
+    /// The combo's modifiers must be held. Extra ones are fine: in a game you're often holding Shift
+    /// (sprint) or Ctrl (crouch) when you press push-to-talk.
+    /// </summary>
     private static bool ModifiersMatch(KeyCombo c)
     {
         static bool Down(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
-        return Down(0x11) == c.Ctrl && Down(0x12) == c.Alt && Down(0x10) == c.Shift && (Down(0x5B) || Down(0x5C)) == c.Win;
+        return (!c.Ctrl || Down(0x11)) && (!c.Alt || Down(0x12)) && (!c.Shift || Down(0x10)) && (!c.Win || Down(0x5B) || Down(0x5C));
     }
 
     private delegate IntPtr LowLevelKeyboardProc(int code, IntPtr wParam, IntPtr lParam);

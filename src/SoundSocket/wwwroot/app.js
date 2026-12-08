@@ -260,10 +260,34 @@ function save() {
   clearTimeout(saveTimer);
   savePending = true;
   saveTimer = setTimeout(async () => {
-    try { knownRevision = (await api('/settings', 'PUT', S)).revision; }
+    try { await putSettings(); }
     catch (e) { toast('Couldn\'t save: ' + e.message); }
     finally { savePending = false; }
   }, 200);
+}
+
+/**
+ * Sends the board to SoundSocket. "base" tells it which version we last saw, so a hotkey pressed
+ * meanwhile (push-to-talk, mute all…) isn't undone by this save; if that happened, reload.
+ */
+async function putSettings() {
+  const r = await api(`/settings${knownRevision >= 0 ? `?base=${knownRevision}` : ''}`, 'PUT', S);
+  knownRevision = r.revision;
+  if (r.rebased) {
+    S = await api('/settings');
+    renderNodes();
+    if (side && !document.activeElement.closest('#side')) renderSide();
+  }
+}
+
+/** True while the user is typing into a text box (so shortcuts must not fire). Sliders and buttons don't count. */
+function isTyping() {
+  const a = document.activeElement;
+  if (!a) return false;
+  if (a.tagName === 'TEXTAREA' || a.isContentEditable) return true;
+  if (a.tagName === 'SELECT') return true;
+  if (a.tagName !== 'INPUT') return false;
+  return !['range', 'checkbox', 'radio', 'button', 'color', 'file'].includes((a.type || 'text').toLowerCase());
 }
 
 function defaultFx() {
@@ -322,7 +346,10 @@ function renderNodes() {
   const box = $('#nodes'), groups = $('#groups');
   box.innerHTML = '';
   groups.innerHTML = '';
-  for (const n of S.graph.nodes) (n.type === 'group' ? groups : box).append(nodeEl(n));
+  for (const n of S.graph.nodes) {
+    if (!TYPES[n.type]) continue; // made by a newer SoundSocket: leave it alone
+    (n.type === 'group' ? groups : box).append(nodeEl(n));
+  }
   drawWires();
   renderTopbar();
   // Undo or a change from elsewhere replaces the board's objects: point the EQ editor at the new one.
@@ -537,6 +564,11 @@ function hotkeyField(label, action, n, targetId, targetName) {
     if (e.key === 'Escape') { input.blur(); return; }
     const c = comboFromEvent(e);
     if (!c) return;
+    const other = S.hotkeys.find(h => normCombo(h.keys) === normCombo(c) && !(h.action === action && h.target === n.id));
+    if (other) {
+      if (!confirm(`${c} is already used for "${ACTIONS[other.action] || other.action}". Use it here instead?`)) { input.blur(); return; }
+      S.hotkeys = S.hotkeys.filter(h => h !== other);
+    }
     let b = S.hotkeys.find(h => h.action === action && h.target === n.id);
     if (!b) { b = { keys: c, action, target: n.id }; S.hotkeys.push(b); } else b.keys = c;
     input.value = c;
@@ -1187,6 +1219,8 @@ const KEY_NAMES = {
   Quote: 'Quote', BracketLeft: 'BracketLeft', BracketRight: 'BracketRight', Backslash: 'Backslash', Backquote: 'Backquote',
   Pause: 'Pause', ScrollLock: 'ScrollLock', AudioVolumeMute: 'VolumeMute', AudioVolumeDown: 'VolumeDown', AudioVolumeUp: 'VolumeUp',
   MediaTrackNext: 'MediaNext', MediaTrackPrevious: 'MediaPrev', MediaStop: 'MediaStop', MediaPlayPause: 'MediaPlayPause',
+  CapsLock: 'CapsLock', Tab: 'Tab', Enter: 'Enter', Backspace: 'Backspace', NumpadEnter: 'Enter',
+  NumpadAdd: 'NumAdd', NumpadSubtract: 'NumSubtract', NumpadMultiply: 'NumMultiply', NumpadDivide: 'NumDivide', NumpadDecimal: 'NumDecimal',
 };
 function comboFromEvent(e) {
   let key = null;
@@ -1251,7 +1285,7 @@ function renderSettings(body) {
     : (action === 'ptt' || action === 'ptm') ? S.graph.nodes.filter(n => n.type === 'switch').map(n => ({ id: n.id, name: n.name }))
     : action === 'link'
     ? S.graph.links.map(l => ({ id: l.id, name: `${(nodeById(l.from) || {}).name} → ${(nodeById(l.to) || {}).name}` }))
-    : S.graph.nodes.filter(n => action === 'monitor' ? hasOut(n.type) : action === 'bypass' ? TYPES[n.type].kind === 'fx'
+    : S.graph.nodes.filter(n => action === 'monitor' ? hasOut(n.type) : action === 'bypass' ? (TYPES[n.type] || {}).kind === 'fx'
         : action === 'switch' ? (n.type === 'switch' || n.type === 'fader')
         : (action === 'faderup' || action === 'faderdown') ? n.type === 'fader' : !isDecoration(n.type))
         .map(n => ({ id: n.id, name: n.name }));
@@ -1357,7 +1391,7 @@ function renderSettings(body) {
 
 async function saveAndReloadDevices() {
   clearTimeout(saveTimer);
-  knownRevision = (await api('/settings', 'PUT', S)).revision;
+  try { await putSettings(); } finally { savePending = false; } // (was left "pending" forever)
   await Promise.all([loadDevices(), pollState()]);
   renderNodes();
   renderSide();
@@ -2422,9 +2456,8 @@ function syncEqPanel() {
 
 document.addEventListener('keydown', e => {
   if (!eqx) return;
-  const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
   if (e.key === 'Escape') { e.stopImmediatePropagation(); closeEqEditor(); return; }
-  if (typing) return;
+  if (isTyping()) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && eqx.n.fx.eq.bands[eqx.sel]) { e.preventDefault(); e.stopImmediatePropagation(); removeEqBand(eqx.sel); }
 }, true);
 
@@ -2585,8 +2618,7 @@ async function init() {
   setupCanvas();
 
   document.addEventListener('keydown', async e => {
-    const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
-    if (typing) return;
+    if (isTyping()) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }

@@ -252,6 +252,7 @@ internal sealed class PluginCaptureStream : IAudioStream
                     if (bridge == null) { Thread.Sleep(200); continue; }
                     read = -1;
                 }
+                if (bridge.SampleRate <= 0) continue; // the plug-in hasn't started yet
                 if (bridge.SampleRate != rate)
                 {
                     rate = bridge.SampleRate;
@@ -328,7 +329,7 @@ internal sealed class MicSendStream : IAudioStream
             {
                 Thread.Sleep(2);
                 bridge ??= SharedBridge.TryOpen(guid);
-                if (bridge != null && bridge.SampleRate != rate)
+                if (bridge != null && bridge.SampleRate > 0 && bridge.SampleRate != rate)
                 {
                     rate = bridge.SampleRate;
                     resampler = new StereoResampler(AudioFormat.SampleRate, rate);

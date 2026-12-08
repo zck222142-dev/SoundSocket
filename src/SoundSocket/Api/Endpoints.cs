@@ -57,12 +57,15 @@ public static class Endpoints
 
         api.MapGet("/settings", () => Results.Json(state.Settings, SettingsStore.Json));
 
-        api.MapPut("/settings", async (HttpRequest req) =>
+        // ?base= is the last revision the window had seen (see AppState.UpdateFromWindow).
+        api.MapPut("/settings", async (HttpRequest req, int? @base) =>
         {
-            var s = await req.ReadFromJsonAsync<AppSettings>(SettingsStore.Json);
+            AppSettings? s;
+            try { s = await req.ReadFromJsonAsync<AppSettings>(SettingsStore.Json); }
+            catch (System.Text.Json.JsonException e) { return Results.BadRequest($"Settings couldn't be read: {e.Message}"); }
             if (s == null) return Results.BadRequest("No settings sent.");
-            state.Update(s);
-            return Results.Json(new { ok = true, revision = state.Revision });
+            bool rebased = state.UpdateFromWindow(s, @base);
+            return Results.Json(new { ok = true, revision = state.Revision, rebased });
         });
 
         api.MapGet("/meters", () => Results.Json(state.Engine.ReadMeters()));
