@@ -1722,7 +1722,7 @@ function replayControls(n) {
     hotkeyField('Hotkey', 'replay', n),
     el('button', { class: 'btn accent', style: 'width:100%;margin-top:8px', title: 'Grab what it has, trim it, and play it out of this node\'s socket',
       onmousedown: e => e.stopPropagation(), onclick: e => { e.stopPropagation(); openReplayEditor(n); } }, '✂ Edit & play out'),
-    el('div', { class: 'note' }, 'Always keeps the last few seconds of what\'s wired in, in memory only. Nothing is saved until you press the button or hotkey. Saved to your recordings folder. To play a replay back, wire this node\'s right socket to your headphones or Discord and press Edit & play out.'));
+    el('div', { class: 'note' }, 'Keeps the last few seconds in memory. 💾 saves them to your recordings folder. To play one back, wire the right socket to your headphones or Discord.'));
 }
 
 // ---------- MIDI controller ----------
