@@ -356,3 +356,20 @@ body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
   font-weight: 700; letter-spacing: .06em; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .ffbtn small { font-weight: 400; font-size: 10px; letter-spacing: 0; min-height: 12px; }
 .ffbtn.on { background: rgba(104,211,145,.16); border-color: #68d391; color: #68d391; }
+
+/* Instant replay */
+.replay-save { background: rgba(99,179,237,.12); border-color: rgba(99,179,237,.5); color: #90cdf4; }
+.replay-save:hover { background: rgba(99,179,237,.22); }
+.small-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* MIDI */
+.midi-rows { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.midi-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
+.midi-row .learn { grid-column: 1 / 3; text-align: left; }
+.midi-row > select:nth-of-type(1) { grid-column: 1; }
+.midi-row > :last-child { grid-column: 2 / 4; }
+.midi-row select { min-width: 0; width: 100%; }
+.midi-row .learn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.midi-row.learning .learn { background: rgba(246,224,94,.16); border-color: #f6e05e; color: #f6e05e; animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: .6; } }
+.midi-status { margin: 4px 0; }

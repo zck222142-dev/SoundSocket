@@ -1066,3 +1066,76 @@ public class FlipFlopTests
         finally { st.Dispose(); File.Delete(path); }
     }
 }
+
+[TestClass]
+public class ReplayAndMidiTests
+{
+    [TestMethod]
+    public void ReplayKeepsOnlyTheNewestAudio()
+    {
+        var r = new ReplayBuffer(1); // 1 second
+        var x = new float[48000 * 2];
+        for (int i = 0; i < x.Length; i++) x[i] = 0.25f;
+        r.Write(x);
+        for (int i = 0; i < x.Length / 2; i++) x[i] = 0.5f; // the last half second is louder
+        r.Write(x.AsSpan(0, x.Length / 2));
+        Assert.AreEqual(1.0, r.Available, 0.001);
+
+        var path = Path.Combine(Path.GetTempPath(), $"ss-replay-{Guid.NewGuid():n}.wav");
+        try
+        {
+            Assert.AreEqual(1.0, r.Save(path), 0.001);
+            var bytes = File.ReadAllBytes(path);
+            Assert.AreEqual(44 + 48000 * 2 * 2, bytes.Length);
+            short first = BitConverter.ToInt16(bytes, 44), last = BitConverter.ToInt16(bytes, bytes.Length - 2);
+            Assert.AreEqual(0.25, first / 32768.0, 0.01); // oldest kept audio
+            Assert.AreEqual(0.5, last / 32768.0, 0.01);   // newest
+        }
+        finally { File.Delete(path); }
+
+        r.Resize(2);
+        Assert.AreEqual(2, r.Seconds);
+        Assert.AreEqual(1.0, r.Available, 0.001); // keeps what it had
+        Assert.AreEqual(0, new ReplayBuffer(5).Save(Path.Combine(Path.GetTempPath(), "never.wav"))); // empty: nothing saved
+    }
+
+    [TestMethod]
+    public void MidiBytesBecomeMessages()
+    {
+        var got = new List<(int, int, int)>();
+        var p = new SoundSocket.Platform.MidiParser((s, a, b) => got.Add((s, a, b)));
+        // CC 7 = 100, then running status (no status byte) CC 7 = 50 with a clock byte in between,
+        // then SysEx (ignored), then note on 36.
+        p.Feed([0xB0, 7, 100, 7, 0xF8, 50, 0xF0, 1, 2, 3, 0xF7, 0x99, 36, 127]);
+        CollectionAssert.AreEqual(new[] { (0xB0, 7, 100), (0xB0, 7, 50), (0x99, 36, 127) }, got);
+    }
+
+    [TestMethod]
+    public void KnobsFeelLikeFaders()
+    {
+        Assert.AreEqual(0, SoundSocket.Api.MidiControl.KnobToDb(127), 1e-9);
+        Assert.AreEqual(-60, SoundSocket.Api.MidiControl.KnobToDb(0), 1e-9);
+        Assert.AreEqual(-12, SoundSocket.Api.MidiControl.KnobToDb(64), 0.2); // halfway ≈ -12 dB
+    }
+
+    [TestMethod]
+    public void KnobsSetVolumes()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ss-midi-{Guid.NewGuid():n}.json");
+        var s = new AppSettings();
+        var fader = new NodeConfig { Id = "f", Type = NodeTypes.Fader };
+        s.Graph.Nodes.Add(fader);
+        s.Graph.Links.Add(new LinkConfig { Id = "w", From = "mic", To = "speakers" });
+        var st = new SoundSocket.Api.AppState(new SettingsStore(path), SettingsStore.Normalize(s), new SoundSocket.Audio.NullBackend());
+        try
+        {
+            st.ApplyKnobs([(MidiActions.NodeVolume, "mic", 64), (MidiActions.LinkVolume, "w", 0), (MidiActions.FaderLevel, "f", 127)]);
+            var now = st.Settings;
+            Assert.AreEqual(-12, now.Graph.Nodes.First(n => n.Id == "mic").GainDb, 0.2);
+            Assert.AreEqual(-60, now.Graph.Links.First(l => l.Id == "w").GainDb, 0.01);
+            Assert.AreEqual(1, now.Graph.Nodes.First(n => n.Id == "f").Fx.Fader.Level, 0.001);
+            StringAssert.Contains(st.RunAction(HotkeyActions.SaveReplay, null), "Instant replay");
+        }
+        finally { st.Dispose(); File.Delete(path); }
+    }
+}

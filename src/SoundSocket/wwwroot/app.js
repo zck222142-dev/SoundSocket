@@ -164,6 +164,7 @@ const TYPES = {
   spectrum:   { label: 'Spectrum analyzer', icon: '📊', kind: 'fx' },
   output:     { label: 'Output',          icon: '🎧', kind: 'dst' },
   recorder:   { label: 'Recorder',        icon: '⏺', kind: 'dst' },
+  replay:     { label: 'Instant replay',  icon: '⏪', kind: 'dst' },
   micsend:    { label: 'Virtual mic',     icon: '🔌', kind: 'dst' },
   note:       { label: 'Note',            icon: '📝', kind: 'note' },
   group:      { label: 'Group',           icon: '▭', kind: 'group' },
@@ -187,9 +188,10 @@ const ACTIONS = {
   clip:    'Play a soundboard sound',
   stopclips: 'Stop a soundboard',
   muteall: 'Mute all / unmute all',
+  replay:  'Save instant replay',
 };
 // Hotkey actions that need something picked (a node, wire, scene or sound)
-const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown', 'ptt', 'ptm', 'scene', 'clip', 'stopclips'];
+const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown', 'ptt', 'ptm', 'scene', 'clip', 'stopclips', 'replay'];
 // Switch pedal modes, and the hotkey action each one uses
 const SWITCH_MODES = { toggle: 'Press to switch on/off', 'hold-talk': 'Push-to-talk (hold the key to talk)', 'hold-mute': 'Push-to-mute (hold the key to go silent)', flipflop: 'Flip/flop (swaps Out 1 ↔ Out 2)' };
 const SWITCH_ACTION = { toggle: 'switch', 'hold-talk': 'ptt', 'hold-mute': 'ptm', flipflop: 'switch' };
@@ -311,6 +313,7 @@ function defaultFx() {
     distortion: { mode: 'overdrive', driveDb: 12, toneHz: 6000, levelDb: -6, mix: 1, bits: 8, downsample: 4 },
     gain: { gainDb: 0, invertPhase: false },
     switch: { on: true, fadeMs: 15, mode: 'toggle' },
+    replay: { seconds: 60 },
     fader: { level: 1, lastLevel: 1, step: 0.1, glideMs: 150 },
   };
 }
@@ -406,6 +409,7 @@ function nodeEl(n) {
     }
     if (n.type === 'soundboard') body.append(soundboardPads(n));
     if (n.type === 'recorder') body.append(el('div', { class: 'note' }, 'Press Record to save what\'s wired in here.'));
+    if (n.type === 'replay') body.append(replayControls(n));
     if (n.type === 'micsend') body.append(el('div', { class: 'note' }, D.isWindows
       ? (n.deviceId === 'vbcable' ? 'In Discord, pick "CABLE Output" as your input device.'
         : n.deviceId && PLUG.installed.has(n.deviceId) ? 'In Discord, keep this mic selected. It hears what you wire in here.'
@@ -1274,6 +1278,9 @@ function renderSettings(body) {
   body.append(section('Canvas', null, null,
     check('Snap pedals to the grid when dragging', S, 'snapToGrid')));
 
+  body.append(midiSection());
+  if (!midiInfo) refreshMidi(true);
+
   body.append(section('Share & setup', null, null,
     el('div', { class: 'note' }, 'Save your whole board (pedals, wires, scenes, hotkeys) to a .soundsocket file, and load a friend\'s. Devices are matched by name; anything not found uses the default. Soundboard sounds aren\'t included.'),
     el('div', { class: 'list-row' },
@@ -1303,16 +1310,7 @@ function renderSettings(body) {
 
   // Hotkeys
   const hk = el('div', {});
-  const targets = action => action === 'scene' ? (S.scenes || []).map(sc => ({ id: sc.id, name: sc.name }))
-    : action === 'clip' ? S.graph.nodes.filter(n => n.type === 'soundboard').flatMap(n => (n.clips || []).map(c => ({ id: `${n.id}/${c.id}`, name: `${n.name}: ${c.name}` })))
-    : action === 'stopclips' ? S.graph.nodes.filter(n => n.type === 'soundboard').map(n => ({ id: n.id, name: n.name }))
-    : (action === 'ptt' || action === 'ptm') ? S.graph.nodes.filter(n => n.type === 'switch').map(n => ({ id: n.id, name: n.name }))
-    : action === 'link'
-    ? S.graph.links.map(l => ({ id: l.id, name: `${(nodeById(l.from) || {}).name} → ${(nodeById(l.to) || {}).name}` }))
-    : S.graph.nodes.filter(n => action === 'monitor' ? hasOut(n.type) : action === 'bypass' ? (TYPES[n.type] || {}).kind === 'fx'
-        : action === 'switch' ? (n.type === 'switch' || n.type === 'fader')
-        : (action === 'faderup' || action === 'faderdown') ? n.type === 'fader' : !isDecoration(n.type))
-        .map(n => ({ id: n.id, name: n.name }));
+  const targets = actionTargets;
   S.hotkeys.forEach((b, i) => {
     const keys = el('input', { type: 'text', value: b.keys, readonly: true, title: 'Click, then press the keys', placeholder: 'Click, then press keys' });
     keys.addEventListener('keydown', e => {
@@ -1657,6 +1655,117 @@ function checkCableDefaults() {
     { label: 'Open Sound settings', primary: true, onClick: async () => toast((await api('/system/sound-settings', 'POST')).message) },
   ], 'warn');
 }
+
+// ---------- Targets for hotkeys and MIDI ----------
+
+/** What an action can be pointed at (a node, a wire, a scene, a sound…). */
+function actionTargets(action) {
+  const named = list => list.map(n => ({ id: n.id, name: n.name }));
+  const wires = () => S.graph.links.map(l => ({ id: l.id, name: `${(nodeById(l.from) || {}).name} → ${(nodeById(l.to) || {}).name}` }));
+  switch (action) {
+    case 'scene': return (S.scenes || []).map(sc => ({ id: sc.id, name: sc.name }));
+    case 'clip': return S.graph.nodes.filter(n => n.type === 'soundboard').flatMap(n => (n.clips || []).map(c => ({ id: `${n.id}/${c.id}`, name: `${n.name}: ${c.name}` })));
+    case 'stopclips': return named(S.graph.nodes.filter(n => n.type === 'soundboard'));
+    case 'replay': return named(S.graph.nodes.filter(n => n.type === 'replay'));
+    case 'ptt': case 'ptm': return named(S.graph.nodes.filter(n => n.type === 'switch'));
+    case 'link': case 'linkvolume': return wires();
+    case 'faderlevel': return named(S.graph.nodes.filter(n => n.type === 'fader'));
+    case 'nodevolume': return named(S.graph.nodes.filter(n => TYPES[n.type] && (TYPES[n.type].kind === 'src' || TYPES[n.type].kind === 'dst')));
+    case 'monitor': return named(S.graph.nodes.filter(n => hasOut(n.type)));
+    case 'bypass': return named(S.graph.nodes.filter(n => (TYPES[n.type] || {}).kind === 'fx'));
+    case 'switch': return named(S.graph.nodes.filter(n => n.type === 'switch' || n.type === 'fader'));
+    case 'faderup': case 'faderdown': return named(S.graph.nodes.filter(n => n.type === 'fader'));
+    default: return named(S.graph.nodes.filter(n => TYPES[n.type] && !isDecoration(n.type)));
+  }
+}
+
+// ---------- Instant replay ----------
+
+function replayControls(n) {
+  const r = n.fx.replay || (n.fx.replay = { seconds: 60 });
+  return el('div', {},
+    el('div', { class: 'node-row' },
+      el('label', { class: 'small-label' }, 'Keep last'),
+      el('select', { class: 'small', onmousedown: e => e.stopPropagation(), onchange: e => { r.seconds = +e.target.value; save(); } },
+        ...[15, 30, 60, 120, 300].map(v => el('option', { value: v, selected: v === r.seconds }, v < 60 ? `${v} seconds` : v === 60 ? '1 minute' : `${v / 60} minutes`)))),
+    el('button', { class: 'bigswitch replay-save', title: 'Save the last few seconds as a .wav file', onclick: async e => {
+      e.stopPropagation();
+      const res = await api('/action', 'POST', { action: 'replay', target: n.id });
+      if (res.message.startsWith('💾')) notify('Replay saved', res.message.replace(/^💾\s*/, ''), [
+        { label: 'OK' }, { label: 'Open folder', primary: true, onClick: () => api('/recordings/open', 'POST') }], 'ok');
+      else toast(res.message);
+    } }, '💾 Save replay', el('small', {}, 'saves what you just heard')),
+    hotkeyField('Hotkey', 'replay', n),
+    el('div', { class: 'note' }, 'Always keeps the last few seconds of what\'s wired in, in memory only. Nothing is saved until you press the button or hotkey. Saved to your recordings folder.'));
+}
+
+// ---------- MIDI controller ----------
+
+const MIDI_KNOB_ACTIONS = { nodevolume: 'Volume of a node', linkvolume: 'Volume of a wire', faderlevel: 'Slider pedal level' };
+let midiInfo = null, midiLearn = null; // learn: { mapping, seq }
+
+function midiLabel(m) {
+  if (m.number < 0) return 'Not set: press Learn';
+  return `${m.kind === 'note' ? 'Pad/key' : 'CC'} ${m.number}${m.channel >= 0 ? ` · ch ${m.channel + 1}` : ''}`;
+}
+
+function midiSection() {
+  const cfg = S.midi || (S.midi = { enabled: false, device: null, mappings: [] });
+  const status = el('div', { class: 'note midi-status' }, midiInfo ? midiInfo.status : '');
+  const devSel = el('select', { onchange: e => { cfg.device = e.target.value || null; save(); } },
+    el('option', { value: '' }, 'First one found'),
+    ...((midiInfo && midiInfo.devices) || []).map(d => el('option', { value: d, selected: d === cfg.device }, d)),
+    ...(cfg.device && !(midiInfo && midiInfo.devices.includes(cfg.device)) ? [el('option', { value: cfg.device, selected: true }, `${cfg.device} (not plugged in)`)] : []));
+  const rows = el('div', { class: 'midi-rows' });
+  cfg.mappings.forEach((m, i) => {
+    const learning = midiLearn && midiLearn.mapping === m;
+    const actions = { ...(m.kind === 'note' ? {} : MIDI_KNOB_ACTIONS), ...ACTIONS };
+    const knob = !!MIDI_KNOB_ACTIONS[m.action];
+    const tSel = el('select', { onchange: e => { m.target = e.target.value || null; save(); } },
+      el('option', { value: '' }, m.action === 'replay' ? 'All replays' : '— pick —'),
+      ...actionTargets(m.action).map(t => el('option', { value: t.id, selected: t.id === m.target }, t.name)));
+    rows.append(el('div', { class: `midi-row ${learning ? 'learning' : ''}` },
+      el('button', { class: 'btn small learn', title: 'Click, then move the knob or press the pad', onclick: () => {
+        midiLearn = learning ? null : { mapping: m, seq: midiInfo ? midiInfo.last.seq : 0 };
+        renderSide();
+      } }, learning ? '🎛 Move a knob or press a pad…' : midiLabel(m)),
+      el('button', { class: 'icon-btn', title: 'Remove', onclick: () => { cfg.mappings.splice(i, 1); save(); renderSide(); } }, '✕'),
+      el('select', { onchange: e => { m.action = e.target.value; m.target = null; save(); renderSide(); } },
+        ...Object.entries(actions).map(([k, v]) => el('option', { value: k, selected: k === m.action }, v))),
+      TARGETED.includes(m.action) || knob ? tSel : el('span')));
+  });
+  return section('MIDI controller', null, null,
+    el('div', { class: 'note' }, 'Use a MIDI controller\'s knobs and faders for volumes, and its pads or buttons for any hotkey action. Push-to-talk follows the pad being held.'),
+    check('Use a MIDI controller', cfg, 'enabled', () => { refreshMidi(true); }),
+    ...(cfg.enabled ? [
+      el('div', { class: 'field wide' }, el('label', {}, 'Controller'), devSel),
+      status,
+      rows,
+      el('button', { class: 'btn small accent', onclick: () => {
+        const m = { id: uid(), kind: 'cc', channel: -1, number: -1, action: 'nodevolume', target: null };
+        cfg.mappings.push(m);
+        midiLearn = { mapping: m, seq: midiInfo ? midiInfo.last.seq : 0 };
+        save(); renderSide();
+      } }, '+ Add a knob or button'),
+    ] : []));
+}
+
+/** Keeps the device list/status fresh while Settings is open, and catches "Learn". */
+async function refreshMidi(rerender) {
+  try { midiInfo = await api('/midi'); } catch { return; }
+  if (midiLearn && midiInfo.last.seq > midiLearn.seq) {
+    const m = midiLearn.mapping, l = midiInfo.last;
+    m.kind = l.kind; m.number = l.number; m.channel = l.channel;
+    if (m.kind === 'note' && MIDI_KNOB_ACTIONS[m.action]) { m.action = 'mute'; m.target = null; } // pads can't be volume knobs
+    midiLearn = null;
+    save();
+    toast(`Learned ${midiLabel(m)}.`);
+    rerender = true;
+  }
+  if (rerender && side && side.kind === 'settings') renderSide();
+  else { const st = document.querySelector('.midi-status'); if (st) st.textContent = midiInfo.status; }
+}
+setInterval(() => { if (side && side.kind === 'settings' && S && S.midi && S.midi.enabled) refreshMidi(false); }, 300);
 
 // ---------- Switch modes ----------
 
