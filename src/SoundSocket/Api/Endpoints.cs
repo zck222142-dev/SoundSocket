@@ -48,7 +48,7 @@ public static class Endpoints
             {
                 inputs = Try(() => b.GetInputs(), []),
                 outputs = Try(() => b.GetOutputs(), []),
-                loopbacks = b.GetLoopbacks(),
+                loopbacks = Try(() => b.GetLoopbacks(), []),
                 apps = Try(() => b.GetApps(), []),
                 supportsAppCapture = b.SupportsAppCapture,
                 supportsVirtualDevices = b.SupportsVirtualDevices,
