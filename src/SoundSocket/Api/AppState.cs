@@ -176,10 +176,10 @@ public sealed class AppState : IDisposable
             case HotkeyActions.PlayReplay:
             case HotkeyActions.StopReplay:
             {
-                var node = Settings.Graph.Nodes.FirstOrDefault(n => n.Id == target && n.Type == NodeTypes.Replay);
-                if (node == null) return "Pick an Instant replay node.";
-                if (action == HotkeyActions.StopReplay) { Engine.StopReplay(node.Id); return "■ Replay stopped."; }
-                return Engine.PlayReplay(node.Id, null);
+                var rpNode = Settings.Graph.Nodes.FirstOrDefault(n => n.Id == target && n.Type == NodeTypes.Replay);
+                if (rpNode == null) return "Pick an Instant replay node.";
+                if (action == HotkeyActions.StopReplay) { Engine.StopReplay(rpNode.Id); return "■ Replay stopped."; }
+                return Engine.PlayReplay(rpNode.Id, null);
             }
 
             case HotkeyActions.Scene:
