@@ -76,7 +76,7 @@ public sealed class AppState : IDisposable
             _settings = incoming;
             Revision++;
             if (persist) SaveNow();
-            else _saveLater.Change(1000, Timeout.Infinite);
+            else try { _saveLater.Change(1000, Timeout.Infinite); } catch (ObjectDisposedException) { SaveNow(); } // shutting down: save straight away
 
             if (!old.VirtualDevices.SequenceEqual(incoming.VirtualDevices))
             {
@@ -101,7 +101,7 @@ public sealed class AppState : IDisposable
     {
         lock (_lock)
         {
-            _saveLater.Change(Timeout.Infinite, Timeout.Infinite);
+            try { _saveLater.Change(Timeout.Infinite, Timeout.Infinite); } catch (ObjectDisposedException) { }
             try { _store.Save(_settings); }
             catch (Exception e) { Log.Error($"Couldn't save settings: {e.Message}"); } // keep going: the audio still updates
         }
@@ -163,6 +163,8 @@ public sealed class AppState : IDisposable
             case HotkeyActions.SaveReplay:
             {
                 if (!Engine.HasReplay) return "Add an Instant replay node and wire something into it first.";
+                if (!string.IsNullOrEmpty(target) && !Settings.Graph.Nodes.Any(n => n.Id == target && n.Type == NodeTypes.Replay))
+                    return "That Instant replay node doesn't exist anymore.";
                 var saved = Engine.SaveReplays(target);
                 if (saved.Count == 0) return "Nothing to save yet: the replay is still empty.";
                 var first = saved[0];
@@ -407,6 +409,7 @@ public sealed class AppState : IDisposable
         _watchdog?.Dispose();
         Midi.Dispose();
         SaveNow(); // anything a MIDI knob changed in the last second
+        _saveLater.Dispose(); // no late save firing while we shut down
         Engine.Dispose();
         Hotkeys.Dispose();
         Backend.Dispose();

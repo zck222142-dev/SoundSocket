@@ -1280,3 +1280,38 @@ public class SwitchBypassTests
         finally { st.Dispose(); File.Delete(path); }
     }
 }
+
+[TestClass]
+public class BugScrub2Tests
+{
+    [TestMethod]
+    public void SavingAMissingReplayNodeSaysSo()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ss-rp-{Guid.NewGuid():n}.json");
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "rp", Type = NodeTypes.Replay, Name = "Replay" });
+        s.Graph.Links.Add(new LinkConfig { Id = "w", From = "mic", To = "rp" });
+        var st = new SoundSocket.Api.AppState(new SettingsStore(path), SettingsStore.Normalize(s), new SoundSocket.Audio.NullBackend());
+        try
+        {
+            StringAssert.Contains(st.RunAction(HotkeyActions.SaveReplay, "gone"), "doesn't exist");
+            StringAssert.Contains(st.RunAction(HotkeyActions.SaveReplay, "mic"), "doesn't exist"); // not a replay node
+        }
+        finally { st.Dispose(); File.Delete(path); }
+    }
+
+    [TestMethod]
+    public void ShutdownSavesRecentKnobChanges()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ss-sd-{Guid.NewGuid():n}.json");
+        var st = new SoundSocket.Api.AppState(new SettingsStore(path), SettingsStore.Normalize(new AppSettings()), new SoundSocket.Audio.NullBackend());
+        try
+        {
+            st.ApplyKnobs([(MidiActions.NodeVolume, "mic", 0)]); // saved later (debounced)
+            st.Dispose();
+            var saved = new SettingsStore(path).Load();
+            Assert.AreEqual(-60, saved.Graph.Nodes.First(n => n.Id == "mic").GainDb, 0.01);
+        }
+        finally { File.Delete(path); }
+    }
+}

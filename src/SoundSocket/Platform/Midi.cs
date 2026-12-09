@@ -178,42 +178,67 @@ internal static class LinuxMidi
     public static IDisposable Open(int index, Action<int, int, int> onMessage)
     {
         var (_, path) = Devices()[index];
-        var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, false);
-        return new Input(fs, onMessage);
+        // Non-blocking, so the reader can wake up every 0.2 s and notice it should stop. A plain
+        // blocking read can't be interrupted: closing the file then waits for the next MIDI byte,
+        // and the device stays busy (reopening it fails) until you touch a knob.
+        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) throw new IOException($"Couldn't open {path} (error {Marshal.GetLastPInvokeError()}).");
+        return new Input(fd, onMessage);
     }
 
     private sealed class Input : IDisposable
     {
-        private readonly FileStream _fs;
         private volatile bool _run = true;
+        private readonly Thread _thread;
 
-        public Input(FileStream fs, Action<int, int, int> onMessage)
+        public Input(int fd, Action<int, int, int> onMessage)
         {
-            _fs = fs;
             var parser = new MidiParser((s, a, b) =>
             {
                 try { onMessage(s, a, b); } catch (Exception e) { Log.Warn($"MIDI: {e.Message}"); }
             });
-            new Thread(() =>
+            _thread = new Thread(() =>
             {
                 var buf = new byte[256];
                 try
                 {
+                    var pfd = new PollFd { fd = fd, events = POLLIN };
                     while (_run)
                     {
-                        int n = _fs.Read(buf, 0, buf.Length);
-                        if (n <= 0) break; // unplugged
-                        parser.Feed(buf.AsSpan(0, n));
+                        pfd.revents = 0;
+                        int r = poll(ref pfd, 1, 200);
+                        if (r == 0) continue;                       // nothing yet: check _run again
+                        if (r < 0) { if (Marshal.GetLastPInvokeError() == EINTR) continue; break; }
+                        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0 && (pfd.revents & POLLIN) == 0) break; // unplugged
+                        int n;
+                        unsafe { fixed (byte* b = buf) n = (int)read(fd, b, (nint)buf.Length); }
+                        if (n > 0) parser.Feed(buf.AsSpan(0, n));
+                        else if (n == 0) break; // unplugged
+                        else if (Marshal.GetLastPInvokeError() is not (EAGAIN or EINTR)) break;
                     }
                 }
-                catch { /* closed or unplugged */ }
-            }) { IsBackground = true, Name = "SoundSocket MIDI" }.Start();
+                catch { /* unplugged */ }
+                finally { close(fd); }
+            }) { IsBackground = true, Name = "SoundSocket MIDI" };
+            _thread.Start();
         }
 
         public void Dispose()
         {
             _run = false;
-            try { _fs.Dispose(); } catch { }
+            if (Thread.CurrentThread != _thread) _thread.Join(1000); // the device is free again once this returns
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PollFd { public int fd; public short events; public short revents; }
+
+    private const int O_RDONLY = 0, O_NONBLOCK = 0x800, O_CLOEXEC = 0x80000;
+    private const short POLLIN = 1, POLLERR = 8, POLLHUP = 16, POLLNVAL = 32;
+    private const int EINTR = 4, EAGAIN = 11;
+
+    [DllImport("libc", SetLastError = true)] private static extern int open(string path, int flags);
+    [DllImport("libc", SetLastError = true)] private static extern int poll(ref PollFd fds, uint nfds, int timeout);
+    [DllImport("libc", SetLastError = true)] private static extern unsafe nint read(int fd, byte* buf, nint count);
+    [DllImport("libc")] private static extern int close(int fd);
 }
