@@ -38,6 +38,7 @@ It's a free, simple alternative to Voicemeeter, built only on Windows/Linux's ow
   - 🎛 **Slider**: a 0–100% fader with hotkeys for up, down and silent/back.
 - **Big canvas**: drag the background to move around, scroll to zoom, ⤢ to fit everything.
 - **🖌 Paint**: color pedals and wires with a brush (bottom left of the canvas), and erase back to normal.
+- **🧽 Echo canceller**: stops friends hearing themselves when you use speakers. Wire your mic into its top socket and whatever you send to your speakers (Discord, game, music) into its pink socket; it learns your room's echo in a few seconds and removes it, while keeping your voice when you both talk at once. Shows how much echo it's removing live.
 - **⏪ Instant replay**: a destination that always keeps the last 15 s to 5 min of whatever's wired in (in memory only). Press **Save replay** or its hotkey to save it as a .wav in your recordings folder: great for funny moments without recording all the time.
 - **🎛 MIDI controllers**: in Settings, turn on **Use a MIDI controller**, press **+ Add a knob or button**, move a knob or press a pad, then pick what it does. Knobs and faders set the volume of a node, a wire or a Slider pedal; pads and buttons can do any hotkey action (push-to-talk follows the pad being held). Uses Windows' own MIDI support (Linux: the kernel's).
 - **📝 Notes**: sticky notes for writing on the canvas. They don't affect the audio.

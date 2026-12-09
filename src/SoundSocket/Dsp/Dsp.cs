@@ -684,6 +684,7 @@ public sealed class PedalProcessor
     private readonly Limiter? _limiter;
     private readonly NoiseSuppressor? _denoise;
     private readonly Ducker? _ducker;
+    private readonly EchoCanceller? _echo;
     private readonly StereoTool? _stereo;
     private readonly Delay? _delay;
     private readonly Reverb? _reverb;
@@ -709,6 +710,7 @@ public sealed class PedalProcessor
             case NodeTypes.Limiter: _limiter = new Limiter(); break;
             case NodeTypes.Denoise: _denoise = new NoiseSuppressor(); break;
             case NodeTypes.Ducker: _ducker = new Ducker(); break;
+            case NodeTypes.EchoCancel: _echo = new EchoCanceller(); break;
             case NodeTypes.Stereo: _stereo = new StereoTool(); break;
             case NodeTypes.Delay: _delay = new Delay(); break;
             case NodeTypes.Reverb: _reverb = new Reverb(); break;
@@ -744,6 +746,7 @@ public sealed class PedalProcessor
         _limiter?.Update(cfg.Limiter);
         _denoise?.Update(cfg.Denoise);
         _ducker?.Update(cfg.Ducker);
+        _echo?.Update(cfg.Echo);
         _stereo?.Update(cfg.Stereo);
         _delay?.Update(cfg.Delay);
         _reverb?.Update(cfg.Reverb);
@@ -772,15 +775,21 @@ public sealed class PedalProcessor
     {
         if (_comp != null) { var (i, g) = _comp.ReadMeter(); return new { inDb = i, grDb = g }; }
         if (_gate != null) { var (i, o, g) = _gate.ReadMeter(); return new { inDb = i, open = o, gainDb = g }; }
+        if (_echo != null) { var (e, d, h) = _echo.ReadMeter(); return new { erleDb = e, delayMs = d, hearing = h }; }
         return null;
     }
 
     /// <summary>Ducker only: the trigger audio for the next block.</summary>
-    public void SetSidechain(ReadOnlySpan<float> side) => _ducker?.SetSidechain(side);
+    public void SetSidechain(ReadOnlySpan<float> side)
+    {
+        _ducker?.SetSidechain(side);
+        _echo?.SetSidechain(side);
+    }
 
     public void Process(Span<float> x)
     {
         ApplyPending();
+        _echo?.Process(x);
         _gate?.Process(x);
         _eqBefore?.Process(x);
         _eq?.Process(x);

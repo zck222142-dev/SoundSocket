@@ -373,3 +373,7 @@ body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
 .midi-row.learning .learn { background: rgba(246,224,94,.16); border-color: #f6e05e; color: #f6e05e; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .6; } }
 .midi-status { margin: 4px 0; }
+
+/* Echo canceller */
+.echo-live { font-size: 11px; color: var(--muted); background: rgba(0,0,0,.2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; margin: 4px 0 6px; line-height: 1.35; }
+.echo-live.good { color: #68d391; border-color: rgba(104,211,145,.4); }

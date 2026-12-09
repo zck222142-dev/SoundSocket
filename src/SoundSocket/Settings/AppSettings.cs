@@ -81,6 +81,7 @@ public static class NodeTypes
     public const string Limiter = "limiter";
     public const string Denoise = "denoise";   // noise suppression
     public const string Ducker = "ducker";     // lowers its input while the trigger input is loud
+    public const string EchoCancel = "echocancel"; // removes the speakers' sound from the mic (second input: speakers)
     public const string Stereo = "stereo";     // mono / swap / pan / width
     public const string Delay = "delay";       // echo, or a plain delay for syncing
     public const string Reverb = "reverb";
@@ -108,7 +109,10 @@ public static class NodeTypes
     public static bool IsEffect(string type) =>
         type is Gate or Eq or Compressor or Limiter or Denoise or Ducker or Stereo or Delay
             or Reverb or DeEsser or Pitch or Leveler or Modulation or Distortion or Gain or Spectrum
-            or Switch or Fader;
+            or Switch or Fader or EchoCancel;
+
+    /// <summary>Pedals with a second input socket ("side"): the Ducker's trigger, the echo canceller's speakers.</summary>
+    public static bool HasSideInput(string type) => type is Ducker or EchoCancel;
     public static bool IsSink(string type) => type is Output or Recorder or MicSend or Replay;
     public static bool IsNote(string type) => type == Note;
     /// <summary>Notes and group boxes: on the canvas only, never part of the audio.</summary>
@@ -191,6 +195,7 @@ public sealed class FxConfig
     public GainConfig Gain { get; set; } = new();
     public SwitchConfig Switch { get; set; } = new();
     public ReplayConfig Replay { get; set; } = new();
+    public EchoConfig Echo { get; set; } = new();
     public FaderConfig Fader { get; set; } = new();
 }
 
@@ -488,6 +493,16 @@ public static class HotkeyActions
     public const string StopClips = "stopclips";    // target = soundboard node id
     public const string MuteAll = "muteall";        // silence every output
     public const string SaveReplay = "replay";      // target = an Instant replay node (or empty for all)
+}
+
+/// <summary>Echo canceller pedal.</summary>
+public sealed class EchoConfig
+{
+    /// <summary>The longest echo delay it can remove (ms). Longer uses more CPU.</summary>
+    public int MaxDelayMs { get; set; } = 250;
+    /// <summary>0..1: how hard the clean-up stage turns down leftover echo.</summary>
+    public double Suppression { get; set; } = 0.5;
+    public static readonly int[] Choices = [100, 250, 500];
 }
 
 /// <summary>Instant replay node.</summary>

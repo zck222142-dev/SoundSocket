@@ -1139,3 +1139,118 @@ public class ReplayAndMidiTests
         finally { st.Dispose(); File.Delete(path); }
     }
 }
+
+[TestClass]
+public class EchoCancellerTests
+{
+    private const int Fs = 48000;
+
+    // A room: the speaker sound comes back 60 ms later at 60%, plus a short decaying tail.
+    private static float[] Room(float[] spk)
+    {
+        var rng = new Random(7);
+        int d = (int)(0.06 * Fs), tail = (int)(0.04 * Fs);
+        var h = new double[d + tail];
+        h[d] = 0.6;
+        for (int i = 1; i < tail; i++) h[d + i] = (rng.NextDouble() * 2 - 1) * 0.08 * Math.Exp(-i / (0.01 * Fs));
+        var y = new float[spk.Length];
+        for (int n = 0; n < spk.Length; n++)
+        {
+            double acc = 0;
+            for (int k = d; k < h.Length && k <= n; k++) if (h[k] != 0) acc += h[k] * spk[n - k];
+            y[n] = (float)acc;
+        }
+        return y;
+    }
+
+    private static float[] Noise(int n, int seed, double amp)
+    {
+        var r = new Random(seed);
+        var x = new float[n];
+        for (int i = 0; i < n; i++) x[i] = (float)((r.NextDouble() * 2 - 1) * amp);
+        return x;
+    }
+
+    /// <summary>Runs mono mic + speaker signals through the pedal in 10 ms blocks; returns the (mono) output.</summary>
+    private static float[] Run(EchoCanceller ec, float[] mic, float[] spk)
+    {
+        int block = 480;
+        var outp = new float[mic.Length];
+        var x = new float[block * 2];
+        var side = new float[block * 2];
+        for (int s = 0; s + block <= mic.Length; s += block)
+        {
+            for (int i = 0; i < block; i++)
+            {
+                x[2 * i] = x[2 * i + 1] = mic[s + i];
+                side[2 * i] = side[2 * i + 1] = spk[s + i];
+            }
+            ec.SetSidechain(side);
+            ec.Process(x);
+            for (int i = 0; i < block; i++) outp[s + i] = x[2 * i];
+        }
+        return outp;
+    }
+
+    private static double PowDb(float[] x, double from, double to)
+    {
+        double s = 0; int a = (int)(from * Fs), b = (int)(to * Fs);
+        for (int i = a; i < b; i++) s += x[i] * x[i];
+        return 10 * Math.Log10(s / (b - a) + 1e-20);
+    }
+
+    /// <summary>Strength of a sine at hz between two times (phase doesn't matter).</summary>
+    private static double ToneDb(float[] x, double hz, double from, double to)
+    {
+        double c = 0, sn = 0; int a = (int)(from * Fs), b = (int)(to * Fs);
+        for (int i = a; i < b; i++) { double w = 2 * Math.PI * hz * i / Fs; c += x[i] * Math.Cos(w); sn += x[i] * Math.Sin(w); }
+        return 20 * Math.Log10(2 * Math.Sqrt(c * c + sn * sn) / (b - a) + 1e-20);
+    }
+
+    [TestMethod]
+    public void RemovesTheEcho()
+    {
+        int n = 6 * Fs;
+        var spk = Noise(n, 1, 0.3);
+        var mic = Room(spk);
+        var outp = Run(new EchoCanceller(), mic, spk);
+        double removed = PowDb(mic, 4, 6) - PowDb(outp, 4, 6);
+        Assert.IsTrue(removed > 20, $"only removed {removed:F1} dB");
+    }
+
+    [TestMethod]
+    public void KeepsYourVoiceWhileTheyTalk()
+    {
+        int n = 7 * Fs;
+        var spk = Noise(n, 2, 0.3);
+        var mic = Room(spk);
+        for (int i = 4 * Fs; i < 6 * Fs; i++) mic[i] += (float)(0.15 * Math.Sin(2 * Math.PI * 300 * i / Fs)); // you talk over them
+        var outp = Run(new EchoCanceller(), mic, spk);
+        double voiceIn = 20 * Math.Log10(0.15), voiceOut = ToneDb(outp, 300, 4.3, 5.8);
+        Assert.IsTrue(voiceOut > voiceIn - 3, $"your voice dropped by {voiceIn - voiceOut:F1} dB");
+        // and the echo is still removed after you stop
+        Assert.IsTrue(PowDb(mic, 6.2, 7) - PowDb(outp, 6.2, 7) > 15);
+    }
+
+    [TestMethod]
+    public void PassesTheMicWhenTheSpeakersAreSilent()
+    {
+        int n = 2 * Fs;
+        var mic = new float[n];
+        for (int i = 0; i < n; i++) mic[i] = (float)(0.2 * Math.Sin(2 * Math.PI * 440 * i / Fs));
+        var outp = Run(new EchoCanceller(), mic, new float[n]);
+        Assert.AreEqual(ToneDb(mic, 440, 0.5, 1.9), ToneDb(outp, 440, 0.5, 1.9), 0.5);
+    }
+
+    [TestMethod]
+    public void SpeakerSocketIsKept()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "ec", Type = NodeTypes.EchoCancel });
+        s.Graph.Links.Add(new LinkConfig { Id = "m", From = "mic", To = "ec" });
+        s.Graph.Nodes.Add(new NodeConfig { Id = "spk", Type = NodeTypes.Loopback });
+        s.Graph.Links.Add(new LinkConfig { Id = "r", From = "spk", To = "ec", ToPort = Ports.Side });
+        SettingsStore.Normalize(s);
+        Assert.AreEqual(Ports.Side, s.Graph.Links.First(l => l.Id == "r").ToPort);
+    }
+}

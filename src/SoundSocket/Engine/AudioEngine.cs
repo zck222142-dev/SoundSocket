@@ -523,7 +523,7 @@ public sealed class AudioEngine : IDisposable
         // A Ducker always does, because its trigger comes from a different source.
         var wiresIn = s.Graph.Links.GroupBy(l => l.To).ToDictionary(g => g.Key, g => g.Count());
         bool IsMixing(string id) =>
-            (effects.TryGetValue(id, out var e) && e.Node.Type == NodeTypes.Ducker)
+            (effects.TryGetValue(id, out var e) && NodeTypes.HasSideInput(e.Node.Type))
             || (wiresIn.TryGetValue(id, out var c) && c >= 2);
 
         var outputs = new Dictionary<string, List<IPushTarget>>();

@@ -150,6 +150,7 @@ const TYPES = {
   limiter:    { label: 'Limiter',         icon: '🧱', kind: 'fx' },
   denoise:    { label: 'Noise suppression', icon: '🧹', kind: 'fx' },
   ducker:     { label: 'Ducker',          icon: '🦆', kind: 'fx' },
+  echocancel: { label: 'Echo canceller',  icon: '🧽', kind: 'fx' },
   stereo:     { label: 'Stereo tools',    icon: '↔️', kind: 'fx' },
   delay:      { label: 'Delay / Echo',    icon: '🔁', kind: 'fx' },
   reverb:     { label: 'Reverb',          icon: '🏛', kind: 'fx' },
@@ -171,6 +172,8 @@ const TYPES = {
 };
 const hasOut = type => !!TYPES[type] && (TYPES[type].kind === 'src' || TYPES[type].kind === 'fx'); // socket on the right
 const hasIn = type => !!TYPES[type] && (TYPES[type].kind === 'fx' || TYPES[type].kind === 'dst');  // socket on the left
+/** Pedals with a second input socket: the Ducker's trigger, the echo canceller's speakers. */
+const hasSide = type => type === 'ducker' || type === 'echocancel';
 const isDecoration = type => !!TYPES[type] && (TYPES[type].kind === 'note' || TYPES[type].kind === 'group');
 const ACTIONS = {
   record:  'Start/stop recording',
@@ -314,6 +317,7 @@ function defaultFx() {
     gain: { gainDb: 0, invertPhase: false },
     switch: { on: true, fadeMs: 15, mode: 'toggle' },
     replay: { seconds: 60 },
+    echo: { maxDelayMs: 250, suppression: 0.5 },
     fader: { level: 1, lastLevel: 1, step: 0.1, glideMs: 150 },
   };
 }
@@ -437,8 +441,10 @@ function nodeEl(n) {
   if (err) body.append(el('div', { class: 'node-err' }, '⚠ ' + err));
 
   div.append(head, body);
-  if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: n.type === 'ducker' ? 'Main input: the sound to turn down (music, game…)' : 'Drop a wire here' }));
+  if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: n.type === 'ducker' ? 'Main input: the sound to turn down (music, game…)'
+    : n.type === 'echocancel' ? 'Main input: your mic' : 'Drop a wire here' }));
   if (n.type === 'ducker') div.append(el('div', { class: 'port in trig', title: 'Trigger: wire your mic here' }));
+  if (n.type === 'echocancel') div.append(el('div', { class: 'port in trig', title: 'Speakers: wire in whatever you send to your speakers (Discord, game, music)' }));
   if (isFlipFlop(n)) {
     const on1 = n.fx.switch.on;
     div.append(
@@ -469,6 +475,9 @@ function pedalControls(n) {
   if (n.type === 'denoise') kids.push(
     knob('Amount', n, f.denoise, 'amount', 0, 2, 0.05, fmtPct),
     knob('Max cut', n, f.denoise, 'reductionDb', -40, -3, 1, fmtDb));
+  if (n.type === 'echocancel') kids.push(
+    el('div', { class: 'echo-live', 'data-echo': n.id }, 'Wire your mic in on top, and your speakers\' sound into the pink socket.'),
+    knob('Suppression', n, f.echo, 'suppression', 0, 1, 0.05, fmtPct));
   if (n.type === 'ducker') kids.push(
     el('div', { class: 'side-label' }, '◀ Trigger (your mic)'),
     knob('Lower by', n, f.ducker, 'amountDb', -40, 0, 1, fmtDb),
@@ -943,7 +952,7 @@ function startWire(e, n, fromPort = null) {
     if (reaches(to.id, n.id)) { toast('That would make a loop, so it wasn\'t connected.'); return; }
     // Ducker: dropping on (or next to) the pink socket wires the trigger.
     let toPort = null;
-    if (to.type === 'ducker') {
+    if (hasSide(to.type)) {
       const localY = toWorld(ev.clientX, ev.clientY).y - to.y;
       if (target.closest('.port.trig') || (!target.closest('.port.in') && localY > 38 && localY < 72)) toPort = 'side';
     }
@@ -1093,6 +1102,18 @@ function renderFx(body, n) {
       slider('Fade down', d, 'attackMs', 1, 500, 1, fmtMs),
       slider('Hold', d, 'holdMs', 0, 3000, 10, fmtMs),
       slider('Fade up', d, 'releaseMs', 10, 5000, 10, fmtMs)));
+  }
+
+  if (n.type === 'echocancel') {
+    const ec = f.echo;
+    body.append(section('Echo canceller', null, null,
+      el('div', { class: 'note' }, 'Stops friends hearing themselves when you use speakers. Wire your mic into the top (orange) socket, and whatever you send to your speakers (Discord, game, music) into the pink socket below it too. Then wire this pedal on toward Discord. It needs a few seconds of them talking to learn your room; moving the mic or speakers makes it learn again. Headphones don\'t need it.'),
+      el('div', { class: 'field' }, el('label', {}, 'Longest echo'),
+        el('select', { onchange: e => { ec.maxDelayMs = +e.target.value; save(); } },
+          ...[[100, '100 ms (small room, close speakers)'], [250, '250 ms (most rooms)'], [500, '500 ms (Bluetooth speakers, big rooms)']]
+            .map(([v, t]) => el('option', { value: v, selected: v === ec.maxDelayMs }, t))), el('span')),
+      slider('Suppression', ec, 'suppression', 0, 1, 0.05, fmtPct),
+      el('div', { class: 'note' }, 'Suppression turns down the echo that\'s left after the main filter. Higher removes more, but can make your voice sound a bit thinner while they\'re talking. Your mic comes out mono.')));
   }
 
   if (n.type === 'stereo') {
@@ -2722,6 +2743,21 @@ function drawGateGraph(cv, gc, m) {
   g.fillText(m ? (open ? 'OPEN' : 'CLOSED') : '', W - 62, 18);
 }
 
+/** Echo canceller pedals on the board: how much echo they're removing right now. */
+async function pollEchoMeters() {
+  try {
+    for (const box of document.querySelectorAll('.echo-live[data-echo]')) {
+      const m = await api(`/pedal/${box.dataset.echo}/meter`);
+      if (m.erleDb === undefined) continue;
+      box.classList.toggle('good', m.hearing && m.erleDb >= 15);
+      box.textContent = !m.hearing ? 'Waiting for sound from the speakers…'
+        : m.erleDb < 6 ? 'Learning your room…'
+        : `Echo removed: ${Math.round(m.erleDb)} dB · delay ≈ ${Math.round(m.delayMs)} ms`;
+    }
+  } catch { }
+  setTimeout(pollEchoMeters, 400);
+}
+
 /** Live graphs in the side panel for the expert compressor/gate. */
 async function pollExpertMeters() {
   try {
@@ -2824,6 +2860,7 @@ async function init() {
   pollMeters();
   pollSpectrum();
   pollExpertMeters();
+  pollEchoMeters();
 }
 
 init().catch(e => {
