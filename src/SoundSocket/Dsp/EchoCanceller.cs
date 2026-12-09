@@ -46,7 +46,7 @@ public sealed class EchoCanceller
     private readonly double[] _gain = new double[Bins];
     private readonly float[] _out = new float[N];
     private int _outPos;
-    private double _leak = 0.05;
+    private double _leak = 1;   // leftover echo ÷ echo; 1 = hasn't learned the room yet
     private double _strength = 0.5, _floor = 0.1;
     private readonly double[] _yfgBlock = new double[N], _efgBlock = new double[N];
     private readonly double[] _er = new double[M], _ei = new double[M], _ur = new double[M], _ui = new double[M];
@@ -151,13 +151,19 @@ public sealed class EchoCanceller
             ebgPow += eb * eb;
         }
 
-        // 3. The learner adapts (only while the speakers are playing).
+        // Talking at the same time? Then what's left is much louder than the usual leftover echo.
+        // (Only once it has learned the room; before that everything looks like that.)
+        double ratio = efgPow / Math.Max(1e-12, SumSq(_yfgBlock));
+        bool bothTalking = hearing && _leak < 0.3 && ratio > 8 * _leak;
+
+        // 3. The learner adapts (only while the speakers are playing; very slowly while you both talk,
+        //    so it doesn't start learning your voice as if it were echo).
         if (hearing)
         {
             Array.Clear(_er, 0, N);
             Array.Clear(_ei);
             Fft.Transform(_er, _ei, false);
-            const double mu = 0.8;
+            double mu = bothTalking ? 0.04 : 0.8;
             // Step size per band: big where the speakers are quiet, small where loud ("normalized").
             // max(...) with this block's own power stops a sudden loud start from making it jump;
             // the small extra term keeps nearly-silent bands from getting huge steps.
@@ -186,7 +192,7 @@ public sealed class EchoCanceller
         //    a learner that went wrong (e.g. both people talking) is reset from the good one.
         _sfg = 0.8 * _sfg + efgPow;
         _sbg = 0.8 * _sbg + ebgPow;
-        if (hearing && _sbg < 0.7 * _sfg)
+        if (hearing && !bothTalking && _sbg < 0.7 * _sfg)
         {
             Copy(_bgR, _fgR); Copy(_bgI, _fgI);
             _sfg = _sbg;
@@ -204,7 +210,6 @@ public sealed class EchoCanceller
             _errPow = 0.95 * _errPow + 0.05 * efgPow / N;
             _erleDb = (float)Math.Clamp(10 * Math.Log10((_micPow + 1e-12) / (_errPow + 1e-12)), 0, 60);
             if ((_constrain & 15) == 0) _delayMs = (float)(PeakBlock() * N * 1000.0 / AudioFormat.SampleRate);
-            double ratio = efgPow / Math.Max(1e-12, SumSq(_yfgBlock));
             // Leftover echo estimate: falls quickly, rises slowly (so talking over them doesn't raise it much).
             _leak = Math.Clamp(Math.Min(_leak * 1.002, ratio), 0.002, 1);
         }
