@@ -270,6 +270,9 @@ internal sealed class ClockedStream : IAudioStream
 
     public bool IsRecording { get { lock (_lock) return _wav != null; } }
 
+    /// <summary>Instant replay nodes: the audio also goes into this memory buffer.</summary>
+    public ReplayBuffer? Replay { get; init; }
+
     public void Start()
     {
         _run = true;
@@ -328,6 +331,7 @@ internal sealed class ClockedStream : IAudioStream
                 while (due >= chunkFrames && _run)
                 {
                     _callback(buf);
+                    Replay?.Write(buf);
                     lock (_lock) { _wav?.Write(buf); RollOverIfFull(); }
                     framesDone += chunkFrames;
                     due -= chunkFrames;
@@ -501,6 +505,9 @@ public sealed class AudioEngine : IDisposable
     {
         _nodeErrors.Clear();
         _recordingsDir = string.IsNullOrWhiteSpace(s.RecordingsFolder) ? AppPaths.DefaultRecordingsDir : s.RecordingsFolder!;
+        // Free the memory of replay nodes that were deleted.
+        var replayIds = s.Graph.Nodes.Where(n => n.Type == NodeTypes.Replay).Select(n => n.Id).ToHashSet();
+        foreach (var gone in _replays.Keys.Where(k => !replayIds.Contains(k)).ToList()) _replays.Remove(gone);
 
         var sources = new Dictionary<string, SourceRt>();
         var effects = new Dictionary<string, EffectRt>();
@@ -594,6 +601,7 @@ public sealed class AudioEngine : IDisposable
                 stream = sink.Node.Type switch
                 {
                     NodeTypes.Recorder => new ClockedStream(sink.Fill, "SoundSocket recorder"),
+                    NodeTypes.Replay => new ClockedStream(sink.Fill, "SoundSocket replay") { Replay = ReplayFor(sink.Node) },
                     NodeTypes.MicSend => _backend.OpenMicSend(sink.Node.DeviceId, sink.Fill),
                     _ => _backend.OpenRender(sink.Node.DeviceId, sink.Fill),
                 };
@@ -673,11 +681,12 @@ public sealed class AudioEngine : IDisposable
         foreach (var sink in _sinks)
         {
             // "Mute all" silences everything you hear or send out, but recordings keep going.
-            bool muteAll = s.MuteAll && sink.Node.Type != NodeTypes.Recorder;
+            bool muteAll = s.MuteAll && sink.Node.Type is not (NodeTypes.Recorder or NodeTypes.Replay);
             if (sink.Node.Id == MonitorSinkId) { sink.Muted = muteAll; continue; }
             if (!nodes.TryGetValue(sink.Node.Id, out var n)) continue;
             sink.Gain = Db.ToGain(n.GainDb);
             sink.Muted = n.Muted || muteAll;
+            if (n.Type == NodeTypes.Replay && _replays.TryGetValue(n.Id, out var rb)) rb.Resize(n.Fx.Replay.Seconds);
         }
         foreach (var (id, mon) in _monitorLinks)
             mon.Muted = !(nodes.TryGetValue(id, out var n) && n.Monitor);
@@ -690,6 +699,44 @@ public sealed class AudioEngine : IDisposable
                 && from.Fx.Switch.Mode == SwitchModes.FlipFlop && (l.FromPort == Ports.Out2) == from.Fx.Switch.On;
             e.Muted = l.Muted || idle;
         }
+    }
+
+    // Replay buffers outlive engine restarts, so a restart (or adding a pedal) doesn't lose the replay.
+    private readonly Dictionary<string, ReplayBuffer> _replays = [];
+
+    private ReplayBuffer ReplayFor(NodeConfig n)
+    {
+        if (!_replays.TryGetValue(n.Id, out var rb)) _replays[n.Id] = rb = new ReplayBuffer(n.Fx.Replay.Seconds);
+        else rb.Resize(n.Fx.Replay.Seconds);
+        return rb;
+    }
+
+    public bool HasReplay { get { lock (_lock) return _sinks.Any(s => s.Node.Type == NodeTypes.Replay && s.Stream != null); } }
+
+    /// <summary>Saves the instant replay of one node (or all of them when nodeId is empty).</summary>
+    public List<(string Name, string Path, double Seconds)> SaveReplays(string? nodeId)
+    {
+        List<(NodeConfig Node, ReplayBuffer Buf)> todo;
+        string dir;
+        lock (_lock)
+        {
+            todo = _sinks.Where(s => s.Node.Type == NodeTypes.Replay && (string.IsNullOrEmpty(nodeId) || s.Node.Id == nodeId)
+                                     && _replays.ContainsKey(s.Node.Id))
+                         .Select(s => (s.Node, _replays[s.Node.Id])).ToList();
+            dir = _recordingsDir;
+        }
+        var saved = new List<(string, string, double)>();
+        Directory.CreateDirectory(dir);
+        foreach (var (node, buf) in todo)
+        {
+            var name = string.Join("_", (string.IsNullOrWhiteSpace(node.Name) ? "Replay" : node.Name).Split(Path.GetInvalidFileNameChars()));
+            var stamp = $"{name} {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
+            var path = Path.Combine(dir, stamp + ".wav");
+            for (int k = 2; File.Exists(path); k++) path = Path.Combine(dir, $"{stamp} ({k}).wav");
+            double secs = buf.Save(path); // outside the engine lock: writing a few MB can take a moment
+            if (secs > 0) { saved.Add((node.Name, path, secs)); Log.Info($"Saved replay: {path} ({secs:F0} s)"); }
+        }
+        return saved;
     }
 
     private void StartRecordingLocked()

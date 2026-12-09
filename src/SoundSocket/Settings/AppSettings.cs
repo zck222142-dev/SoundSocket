@@ -37,6 +37,9 @@ public sealed class AppSettings
     public List<SceneConfig> Scenes { get; set; } = [];
     public string? ActiveScene { get; set; }
 
+    /// <summary>A MIDI controller (knobs, faders, pads) mapped to volumes and actions.</summary>
+    public MidiConfig Midi { get; set; } = new();
+
     /// <summary>The setup wizard has been run (or the user skipped it).</summary>
     public bool SetupDone { get; set; }
 
@@ -94,6 +97,7 @@ public static class NodeTypes
     // Destinations (wire in only)
     public const string Output = "output";     // speakers / headphones / any output
     public const string Recorder = "recorder"; // writes a .wav file
+    public const string Replay = "replay";     // keeps the last few seconds; a hotkey saves them
     public const string MicSend = "micsend";   // "Send to Discord mic"
 
     // Not audio: a sticky note, and a labelled box around a group of nodes
@@ -105,7 +109,7 @@ public static class NodeTypes
         type is Gate or Eq or Compressor or Limiter or Denoise or Ducker or Stereo or Delay
             or Reverb or DeEsser or Pitch or Leveler or Modulation or Distortion or Gain or Spectrum
             or Switch or Fader;
-    public static bool IsSink(string type) => type is Output or Recorder or MicSend;
+    public static bool IsSink(string type) => type is Output or Recorder or MicSend or Replay;
     public static bool IsNote(string type) => type == Note;
     /// <summary>Notes and group boxes: on the canvas only, never part of the audio.</summary>
     public static bool IsDecoration(string type) => type is Note or Group;
@@ -186,6 +190,7 @@ public sealed class FxConfig
     public DistortionConfig Distortion { get; set; } = new();
     public GainConfig Gain { get; set; } = new();
     public SwitchConfig Switch { get; set; } = new();
+    public ReplayConfig Replay { get; set; } = new();
     public FaderConfig Fader { get; set; } = new();
 }
 
@@ -482,6 +487,52 @@ public static class HotkeyActions
     public const string Clip = "clip";              // target = "soundboardNodeId/clipId"
     public const string StopClips = "stopclips";    // target = soundboard node id
     public const string MuteAll = "muteall";        // silence every output
+    public const string SaveReplay = "replay";      // target = an Instant replay node (or empty for all)
+}
+
+/// <summary>Instant replay node.</summary>
+public sealed class ReplayConfig
+{
+    /// <summary>How much it keeps (seconds). 5 minutes of stereo is about 55 MB of memory.</summary>
+    public int Seconds { get; set; } = 60;
+    public static readonly int[] Choices = [15, 30, 60, 120, 300];
+}
+
+public sealed class MidiConfig
+{
+    public bool Enabled { get; set; }
+    /// <summary>Controller name, or null for the first one found.</summary>
+    public string? Device { get; set; }
+    public List<MidiMapping> Mappings { get; set; } = [];
+}
+
+/// <summary>One knob, fader, pad or button on the controller and what it does.</summary>
+public sealed class MidiMapping
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("n")[..8];
+    /// <summary>"cc" (knobs, faders, many buttons) or "note" (pads, keys).</summary>
+    public string Kind { get; set; } = MidiKinds.Cc;
+    /// <summary>MIDI channel 0–15, or -1 for any.</summary>
+    public int Channel { get; set; } = -1;
+    /// <summary>CC number or note number, or -1 when not learned yet.</summary>
+    public int Number { get; set; } = -1;
+    /// <summary>A MidiActions value (knobs) or any HotkeyActions value (buttons).</summary>
+    public string Action { get; set; } = MidiActions.NodeVolume;
+    public string? Target { get; set; }
+}
+
+public static class MidiKinds
+{
+    public const string Cc = "cc", Note = "note";
+}
+
+/// <summary>What a knob or fader can control (buttons use the hotkey actions).</summary>
+public static class MidiActions
+{
+    public const string NodeVolume = "nodevolume";   // target = node id
+    public const string LinkVolume = "linkvolume";   // target = wire id
+    public const string FaderLevel = "faderlevel";   // target = Slider pedal id
+    public static bool IsContinuous(string? a) => a is NodeVolume or LinkVolume or FaderLevel;
 }
 
 public sealed class ClipConfig

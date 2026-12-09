@@ -175,6 +175,16 @@ public sealed class SettingsStore
         s.Hotkeys ??= [];
         s.VirtualDevices ??= [];
         s.Scenes ??= [];
+        s.Midi ??= new MidiConfig();
+        s.Midi.Mappings ??= [];
+        s.Midi.Mappings.RemoveAll(m => m == null);
+        foreach (var m in s.Midi.Mappings)
+        {
+            if (m.Kind is not (MidiKinds.Cc or MidiKinds.Note)) m.Kind = MidiKinds.Cc;
+            m.Channel = Math.Clamp(m.Channel, -1, 15);
+            m.Number = Math.Clamp(m.Number, -1, 127);
+            if (string.IsNullOrEmpty(m.Id)) m.Id = Guid.NewGuid().ToString("n")[..8];
+        }
         // Shared or hand-edited setups can have missing/duplicate ids or broken entries.
         s.Graph.Nodes.RemoveAll(n => n == null || string.IsNullOrWhiteSpace(n.Type));
         s.Graph.Links.RemoveAll(l => l == null || string.IsNullOrEmpty(l.From) || string.IsNullOrEmpty(l.To));
@@ -213,6 +223,8 @@ public sealed class SettingsStore
                 n.Fx.Switch.Mode = SwitchModes.Toggle;
             if (n.Type == NodeTypes.Soundboard) n.Clips ??= [];
             NormalizeExpert(n.Fx);
+            n.Fx.Replay ??= new ReplayConfig();
+            if (!ReplayConfig.Choices.Contains(n.Fx.Replay.Seconds)) n.Fx.Replay.Seconds = 60;
             n.Fx.Fader ??= new FaderConfig();
             n.Fx.Fader.Level = Math.Clamp(n.Fx.Fader.Level, 0, 1);
             n.Fx.Fader.LastLevel = Math.Clamp(n.Fx.Fader.LastLevel, 0, 1);

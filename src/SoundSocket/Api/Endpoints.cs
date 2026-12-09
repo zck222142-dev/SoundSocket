@@ -143,6 +143,18 @@ public static class Endpoints
             return Results.Json(new { message = "Your PC will restart in 10 seconds." });
         });
 
+        // MIDI: controllers plugged in, connection status, and the last message (for "Learn").
+        api.MapGet("/midi", () =>
+        {
+            var last = state.Midi.Last;
+            return Results.Json(new
+            {
+                devices = MidiInputs.List(),
+                status = state.Midi.Status,
+                last = new { seq = last.Seq, kind = last.Kind, channel = last.Channel, number = last.Number, value = last.Value },
+            });
+        });
+
         // Opens the download page (when an update couldn't finish by itself).
         api.MapPost("/system/open-download", () =>
         {

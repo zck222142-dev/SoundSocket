@@ -20,6 +20,8 @@ public sealed class AppState : IDisposable
     public AudioEngine Engine { get; }
     public Updater Updater { get; } = new();
     public IHotkeyService Hotkeys { get; }
+    public MidiControl Midi { get; }
+    private readonly Timer _saveLater;
     public List<string> HotkeyProblems { get; private set; } = [];
     public List<string> VirtualDeviceProblems { get; private set; } = [];
     public string Url { get; }
@@ -35,6 +37,8 @@ public sealed class AppState : IDisposable
         Engine = new AudioEngine(backend);
         Engine.RestartRequested += () => { Log.Info("A device changed. Restarting engine."); RestartEngine(); };
         Hotkeys = HotkeyServiceFactory.Create(b => RunAction(b.Action, b.Target), (b, down) => Hold(b.Action, b.Target, down));
+        _saveLater = new Timer(_ => SaveNow(), null, Timeout.Infinite, Timeout.Infinite);
+        Midi = new MidiControl(this);
         Url = $"http://127.0.0.1:{settings.Port}/";
     }
 
@@ -51,6 +55,7 @@ public sealed class AppState : IDisposable
             Engine.Start(_settings);
             HotkeyProblems = Hotkeys.Apply(_settings.Hotkeys).ToList();
             AutoStart.Apply(_settings.AutoStart, _settings.StartInBackground);
+            Midi.Configure(_settings.Midi);
             _deviceSignature = DeviceSignature();
             _defaultSignature = DefaultSignature();
             SoundStore.CleanUp(_settings.Graph.Nodes.Where(n => n.Clips != null).SelectMany(n => n.Clips!).Select(c => c.File));
@@ -60,7 +65,8 @@ public sealed class AppState : IDisposable
         _watchdog = new Timer(_ => Watchdog(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
-    public void Update(AppSettings incoming)
+    /// <param name="persist">False for rapid changes (MIDI knobs): saved to disk a moment later instead of every time.</param>
+    public void Update(AppSettings incoming, bool persist = true)
     {
         incoming = SettingsStore.Normalize(incoming);
         lock (_lock)
@@ -69,8 +75,8 @@ public sealed class AppState : IDisposable
             incoming.Port = old.Port; // port changes need a restart; set it in the file
             _settings = incoming;
             Revision++;
-            try { _store.Save(incoming); }
-            catch (Exception e) { Log.Error($"Couldn't save settings: {e.Message}"); } // keep going: the audio still updates
+            if (persist) SaveNow();
+            else _saveLater.Change(1000, Timeout.Infinite);
 
             if (!old.VirtualDevices.SequenceEqual(incoming.VirtualDevices))
             {
@@ -86,7 +92,48 @@ public sealed class AppState : IDisposable
 
             if (old.AutoStart != incoming.AutoStart || old.StartInBackground != incoming.StartInBackground)
                 AutoStart.Apply(incoming.AutoStart, incoming.StartInBackground);
+
+            if (!SameMidi(old.Midi, incoming.Midi)) Midi.Configure(incoming.Midi);
         }
+    }
+
+    private void SaveNow()
+    {
+        lock (_lock)
+        {
+            _saveLater.Change(Timeout.Infinite, Timeout.Infinite);
+            try { _store.Save(_settings); }
+            catch (Exception e) { Log.Error($"Couldn't save settings: {e.Message}"); } // keep going: the audio still updates
+        }
+    }
+
+    private static bool SameMidi(MidiConfig a, MidiConfig b) =>
+        System.Text.Json.JsonSerializer.Serialize(a) == System.Text.Json.JsonSerializer.Serialize(b);
+
+    /// <summary>MIDI knobs/faders: set several volumes at once (not saved to disk right away).</summary>
+    public void ApplyKnobs(IEnumerable<(string Action, string? Target, int Value)> knobs)
+    {
+        var list = knobs.ToList();
+        if (list.Count == 0) return;
+        ApplyAction(null!, x =>
+        {
+            foreach (var (action, target, value) in list)
+            {
+                switch (action)
+                {
+                    case MidiActions.NodeVolume when NodeIn(x, target ?? "") is { } n:
+                        n.GainDb = Math.Round(MidiControl.KnobToDb(value), 1);
+                        break;
+                    case MidiActions.LinkVolume when x.Graph.Links.FirstOrDefault(l => l.Id == target) is { } l:
+                        l.GainDb = Math.Round(MidiControl.KnobToDb(value), 1);
+                        break;
+                    case MidiActions.FaderLevel when NodeIn(x, target ?? "") is { Type: NodeTypes.Fader } f:
+                        f.Fx.Fader.Level = Math.Round(value / 127.0, 3);
+                        if (f.Fx.Fader.Level > 0) f.Fx.Fader.LastLevel = f.Fx.Fader.Level;
+                        break;
+                }
+            }
+        }, persist: false);
     }
 
     public void RestartEngine()
@@ -112,6 +159,17 @@ public sealed class AppState : IDisposable
                 if (!Engine.HasRecorder) return "Add a Recorder node and wire something into it first.";
                 var files = Engine.SetRecording(!Engine.IsRecording);
                 return Engine.IsRecording ? $"Recording ({files.Count} file{(files.Count == 1 ? "" : "s")})." : "Recording saved.";
+
+            case HotkeyActions.SaveReplay:
+            {
+                if (!Engine.HasReplay) return "Add an Instant replay node and wire something into it first.";
+                var saved = Engine.SaveReplays(target);
+                if (saved.Count == 0) return "Nothing to save yet: the replay is still empty.";
+                var first = saved[0];
+                return saved.Count == 1
+                    ? $"💾 Saved the last {Math.Round(first.Seconds)} s: {Path.GetFileName(first.Path)}"
+                    : $"💾 Saved {saved.Count} replays.";
+            }
 
             case HotkeyActions.Scene:
             {
@@ -245,14 +303,14 @@ public sealed class AppState : IDisposable
     /// </summary>
     private readonly List<(int Revision, Action<AppSettings> Redo)> _actionLog = [];
 
-    private void ApplyAction(AppSettings _, Action<AppSettings> change)
+    private void ApplyAction(AppSettings _, Action<AppSettings> change, bool persist = true)
     {
         lock (_lock)
         {
             // Apply to the latest settings (not the copy the action looked at), so nothing else is lost.
             var s = SettingsStore.Clone(_settings);
             change(s);
-            Update(s);
+            Update(s, persist);
             _actionLog.Add((Revision, change));
             if (_actionLog.Count > 200) _actionLog.RemoveRange(0, _actionLog.Count - 200);
         }
@@ -274,6 +332,8 @@ public sealed class AppState : IDisposable
 
     private void Watchdog()
     {
+        // A MIDI controller plugged in (or out) since: connect to it.
+        try { MidiConfig m; lock (_lock) m = _settings.Midi; if (m.Enabled) Midi.Configure(m); } catch { }
         try
         {
             // Windows switched the default speakers/headset or mic (e.g. a headset was plugged in):
@@ -344,6 +404,8 @@ public sealed class AppState : IDisposable
     public void Dispose()
     {
         _watchdog?.Dispose();
+        Midi.Dispose();
+        SaveNow(); // anything a MIDI knob changed in the last second
         Engine.Dispose();
         Hotkeys.Dispose();
         Backend.Dispose();
