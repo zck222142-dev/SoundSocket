@@ -6,6 +6,8 @@ namespace SoundSocket.Api;
 
 public static class Endpoints
 {
+    private static readonly string Instance = Guid.NewGuid().ToString("n");
+
     public sealed record ActionRequest(string Action, string? Target);
     public sealed record NameRequest(string Name);
     public sealed record HoldRequest(string Action, string? Target, bool Down);
@@ -19,6 +21,8 @@ public static class Endpoints
         api.MapGet("/state", () => Results.Json(new
         {
             version = state.Updater.Status.Current,
+            instance = Instance,          // changes every time SoundSocket starts: open windows reload
+            updateProblem = SoundSocket.Update.Updater.UpdateProblem,
             revision = state.Revision,
             platform = state.Backend.Name,
             engine = new
@@ -137,6 +141,13 @@ public static class Endpoints
         {
             RestartReminder.RestartNow();
             return Results.Json(new { message = "Your PC will restart in 10 seconds." });
+        });
+
+        // Opens the download page (when an update couldn't finish by itself).
+        api.MapPost("/system/open-download", () =>
+        {
+            BrowserLauncher.OpenExternal("https://github.com/zck222142-dev/SoundSocket/releases/latest");
+            return Results.Json(new { message = "Opened the download page." });
         });
 
         // Opens Windows' Sound settings (to pick the default speakers/mic).

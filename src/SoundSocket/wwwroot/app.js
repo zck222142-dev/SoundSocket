@@ -1430,12 +1430,12 @@ async function applyUpdate() {
   const r = await api('/update/apply', 'POST').catch(e => ({ ok: false, error: e.message }));
   if (!r.ok) { toast(r.error || 'Update failed.'); return; }
   toast('Installing… SoundSocket will be back in a few seconds.');
-  const old = ST.version;
+  const old = ST.instance;
   const started = Date.now();
   const tick = async () => {
     try {
-      const p = await api('/ping');
-      if (p.version !== old) { location.reload(); return; }
+      const p = await api('/state');
+      if (p.instance !== old) { location.reload(); return; } // a new SoundSocket is running
     } catch { /* restarting */ }
     if (Date.now() - started > 90000) { toast('SoundSocket didn\'t come back. Start it again from its folder.'); return; }
     setTimeout(tick, 1000);
@@ -1445,7 +1445,7 @@ async function applyUpdate() {
 
 // ---------- Polling ----------
 
-let lastErrors = '';
+let lastErrors = '', seenInstance = null, toldUpdateProblem = false;
 async function pollState() {
   try {
     ST = await api('/state');
@@ -1453,6 +1453,18 @@ async function pollState() {
     $('#engine-pill').textContent = 'Not connected';
     $('#engine-pill').className = 'pill bad';
     return;
+  }
+  // SoundSocket restarted (e.g. after an update): reload so this window runs the new version's page.
+  if (ST.instance) {
+    if (seenInstance && ST.instance !== seenInstance) { location.reload(); return; }
+    seenInstance = ST.instance;
+  }
+  if (ST.updateProblem && !toldUpdateProblem) {
+    toldUpdateProblem = true;
+    notify('The update didn\'t finish', ST.updateProblem, [
+      { label: 'Later' },
+      { label: 'Download the installer', primary: true, onClick: async () => toast((await api('/system/open-download', 'POST')).message) },
+    ], 'warn');
   }
   $('#version').textContent = 'v' + ST.version;
   const errs = Object.keys(ST.engine.errors).length;

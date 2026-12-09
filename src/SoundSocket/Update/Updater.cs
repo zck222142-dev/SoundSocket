@@ -39,7 +39,7 @@ public sealed class Updater
         _http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"SoundSocket/{CurrentVersion}");
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-        Status.Current = CurrentVersion.ToString(3);
+        Status.Current = FullVersion;
     }
 
     public static Version CurrentVersion
@@ -50,6 +50,23 @@ public sealed class Updater
             return ParseVersion(info) ?? new Version(0, 0, 0);
         }
     }
+
+    /// <summary>The version as shown to people, including "-beta.N" for betas (e.g. 0.9.0-beta.3).</summary>
+    public static string FullVersion
+    {
+        get
+        {
+            var info = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            var v = info?.Split('+')[0].Trim();
+            return string.IsNullOrEmpty(v) ? CurrentVersion.ToString(3) : v.TrimStart('v');
+        }
+    }
+
+    /// <summary>Set at startup when an update was supposed to install a different version than the one running.</summary>
+    public static string? UpdateProblem { get; set; }
+
+    /// <summary>The update script writes what it did here, so a failed update can be explained.</summary>
+    public static string ScriptLog => Path.Combine(AppPaths.ConfigDir, "update.log");
 
     /// <summary>True for beta builds (version like 0.9.0-beta.3).</summary>
     public static bool IsBeta =>
@@ -180,7 +197,7 @@ public sealed class Updater
                 throw new InvalidOperationException("The downloaded update looks broken (no SoundSocket program inside).");
 
             Status.Stage = "Restarting…";
-            StartSwapScript(work, staging, installDir, exeName);
+            StartSwapScript(work, staging, installDir, exeName, Status.Latest ?? "");
             return true;
         }
         catch (Exception e)
@@ -228,29 +245,38 @@ public sealed class Updater
         Process.Start(psi);
     }
 
-    private static void StartSwapScript(string work, string staging, string installDir, string exeName)
+    private static void StartSwapScript(string work, string staging, string installDir, string exeName, string target)
     {
         int pid = Environment.ProcessId;
         if (OperatingSystem.IsWindows())
         {
             var script = Path.Combine(work, "update.cmd");
+            var log = ScriptLog;
+            string L(string what) => $"echo %date% %time% {what} >> \"{log}\"\r\n";
             File.WriteAllText(script,
                 "@echo off\r\n" +
+                L($"Updating {FullVersion} to {target}. Waiting for SoundSocket (process {pid}) to close.") +
                 "set n=0\r\n" +
                 ":wait\r\n" +
                 // Wait for SoundSocket to close. If it hasn't after 20 seconds, close it by force.
                 $"tasklist /FI \"PID eq {pid}\" /NH 2>nul | find \" {pid} \" >nul || goto copy\r\n" +
                 "set /a n+=1\r\n" +
-                $"if %n% GEQ 15 taskkill /PID {pid} /F >nul 2>&1\r\n" +
+                $"if %n% EQU 15 (\r\n" + L("It didn't close by itself; closing it by force.") + $"taskkill /PID {pid} /F >nul 2>&1\r\n)\r\n" +
+                $"if %n% GEQ 40 (\r\n" + L("It still won't close. Giving up.") + "goto done\r\n)\r\n" +
                 "ping 127.0.0.1 -n 2 >nul\r\n" + // 1 second pause (works without a visible window)
                 "goto wait\r\n" +
                 ":copy\r\n" +
+                L("Closed. Copying the new files.") +
                 // Any other SoundSocket still running would lock the files, so the old version stays.
                 "taskkill /IM SoundSocket.exe /F >nul 2>&1\r\n" +
                 "ping 127.0.0.1 -n 2 >nul\r\n" +
                 // Keep retrying for up to a minute if antivirus or Windows still holds a file.
-                $"robocopy \"{staging}\" \"{installDir}\" /E /R:60 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n" +
-                $"start \"\" \"{Path.Combine(installDir, exeName)}\" --updated\r\n");
+                $"robocopy \"{staging}\" \"{installDir}\" /E /R:60 /W:1 /NFL /NDL /NJH /NJS /NP >> \"{log}\"\r\n" +
+                "set rc=%errorlevel%\r\n" +
+                L("Copy finished (code %rc%; 8 or more means some files couldn't be replaced).") +
+                ":done\r\n" +
+                L("Starting SoundSocket.") +
+                $"start \"\" \"{Path.Combine(installDir, exeName)}\" --updated --updated-to {target}\r\n");
             Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{script}\"")
             {
                 UseShellExecute = false,
@@ -267,7 +293,7 @@ public sealed class Updater
                 $"while kill -0 {pid} 2>/dev/null; do sleep 0.5; done\n" +
                 $"cp -a \"{staging}/.\" \"{installDir}/\"\n" +
                 $"chmod +x \"{installDir}/{exeName}\"\n" +
-                $"nohup \"{installDir}/{exeName}\" --updated >/dev/null 2>&1 &\n");
+                $"nohup \"{installDir}/{exeName}\" --updated --updated-to {target} >/dev/null 2>&1 &\n");
             var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() };
             psi.ArgumentList.Add(script);
             Process.Start(psi);

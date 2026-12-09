@@ -17,6 +17,9 @@ if (args.Length >= 3 && args[0] == "--mic-plugin" && OperatingSystem.IsWindows()
 
 bool background = args.Contains("--background");
 bool updated = args.Contains("--updated");
+// The version the update was supposed to install (newer update scripts pass it).
+int toIdx = Array.IndexOf(args, "--updated-to");
+string? updatedTo = toIdx >= 0 && toIdx + 1 < args.Length ? args[toIdx + 1].TrimStart('v') : null;
 int actionIdx = Array.IndexOf(args, "--action");
 
 var store = new SettingsStore();
@@ -84,7 +87,14 @@ using (var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(1) })
     if (updated || closedOld) Instances.CloseOthers();
 }
 
-Log.Info($"SoundSocket {SoundSocket.Update.Updater.CurrentVersion} starting{(updated ? " (just updated)" : "")}.");
+Log.Info($"SoundSocket {SoundSocket.Update.Updater.FullVersion} starting{(updated ? " (just updated)" : "")}.");
+if (!string.IsNullOrEmpty(updatedTo) && !string.Equals(updatedTo, SoundSocket.Update.Updater.FullVersion, StringComparison.OrdinalIgnoreCase))
+{
+    // The script ran but the old files are still here: say so instead of looking like nothing happened.
+    SoundSocket.Update.Updater.UpdateProblem =
+        $"The update to v{updatedTo} didn't finish, so this is still v{SoundSocket.Update.Updater.FullVersion}. Close SoundSocket and run the installer to update.";
+    Log.Error(SoundSocket.Update.Updater.UpdateProblem + $" Details: {SoundSocket.Update.Updater.ScriptLog}");
+}
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
