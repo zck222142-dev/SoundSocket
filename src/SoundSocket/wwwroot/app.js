@@ -191,8 +191,9 @@ const ACTIONS = {
 // Hotkey actions that need something picked (a node, wire, scene or sound)
 const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown', 'ptt', 'ptm', 'scene', 'clip', 'stopclips'];
 // Switch pedal modes, and the hotkey action each one uses
-const SWITCH_MODES = { toggle: 'Press to switch on/off', 'hold-talk': 'Push-to-talk (hold the key to talk)', 'hold-mute': 'Push-to-mute (hold the key to go silent)' };
-const SWITCH_ACTION = { toggle: 'switch', 'hold-talk': 'ptt', 'hold-mute': 'ptm' };
+const SWITCH_MODES = { toggle: 'Press to switch on/off', 'hold-talk': 'Push-to-talk (hold the key to talk)', 'hold-mute': 'Push-to-mute (hold the key to go silent)', flipflop: 'Flip/flop (swaps Out 1 ↔ Out 2)' };
+const SWITCH_ACTION = { toggle: 'switch', 'hold-talk': 'ptt', 'hold-mute': 'ptm', flipflop: 'switch' };
+const isFlipFlop = n => !!n && n.type === 'switch' && n.fx.switch.mode === 'flipflop';
 const BAND_TYPES = { highpass: 'Low cut', lowshelf: 'Low shelf', peak: 'Peak', highshelf: 'High shelf', lowpass: 'High cut', notch: 'Notch', bandpass: 'Band pass' };
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -434,7 +435,12 @@ function nodeEl(n) {
   div.append(head, body);
   if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: n.type === 'ducker' ? 'Main input: the sound to turn down (music, game…)' : 'Drop a wire here' }));
   if (n.type === 'ducker') div.append(el('div', { class: 'port in trig', title: 'Trigger: wire your mic here' }));
-  if (hasOut(n.type)) div.append(el('div', { class: `port out ${t.kind === 'fx' ? 'fxport' : ''}`, title: 'Drag to a pedal or destination', onmousedown: e => startWire(e, n) }));
+  if (isFlipFlop(n)) {
+    const on1 = n.fx.switch.on;
+    div.append(
+      el('div', { class: `port out fxport ff ${on1 ? 'live' : 'idle'}`, title: 'Out 1: drag a wire from here', onmousedown: e => startWire(e, n, null) }, el('span', {}, '1')),
+      el('div', { class: `port out fxport ff out2 ${on1 ? 'idle' : 'live'}`, title: 'Out 2: drag a wire from here', onmousedown: e => startWire(e, n, 'out2') }, el('span', {}, '2')));
+  } else if (hasOut(n.type)) div.append(el('div', { class: `port out ${t.kind === 'fx' ? 'fxport' : ''}`, title: 'Drag to a pedal or destination', onmousedown: e => startWire(e, n) }));
   return div;
 }
 
@@ -506,6 +512,16 @@ function pedalControls(n) {
 
   if (n.type === 'switch') {
     const on = f.switch.on, mode = f.switch.mode || 'toggle';
+    if (mode === 'flipflop') {
+      kids.push(
+        switchModeSelect(n),
+        el('div', { class: 'flipflop', title: 'Click or press the hotkey to swap outputs' },
+          ...[true, false].map(o => el('button', { class: `ffbtn ${on === o ? 'on' : ''}`, onclick: e => {
+            e.stopPropagation(); if (f.switch.on === o) return; f.switch.on = o; save(); refreshNode(n.id); drawWires(); syncSide(n); } },
+            `OUT ${o ? 1 : 2}`, el('small', {}, on === o ? 'sound goes here' : '')))),
+        hotkeyField('Hotkey', 'switch', n));
+      return kids;
+    }
     const hint = mode === 'hold-talk' ? (on ? 'talking (key held)' : 'hold the key to talk')
       : mode === 'hold-mute' ? (on ? 'audio passes through' : 'silent (key held)')
       : (on ? 'audio passes through' : 'silent');
@@ -876,7 +892,10 @@ function startDrag(e, n, div) {
 
 // ---------- Wires ----------
 
-const portPos = (n, out, port) => ({ x: n.x + (out ? NODE_W + 1 : -1), y: n.y + (port === 'side' ? 53 : 23) });
+const portPos = (n, out, port) => ({
+  x: n.x + (out ? NODE_W + 1 : -1),
+  y: n.y + (out && isFlipFlop(n) ? (port === 'out2' ? 103 : 63) : port === 'side' ? 53 : 23),
+});
 function pathD(a, b) {
   const dx = Math.max(60, Math.abs(b.x - a.x) / 2);
   return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
@@ -888,8 +907,10 @@ function drawWires() {
   for (const l of S.graph.links) {
     const a = nodeById(l.from), b = nodeById(l.to);
     if (!a || !b) continue;
-    const d = pathD(portPos(a, true), portPos(b, false, l.toPort));
-    const p = svgEl('path', { d, 'data-link': l.id, class: `${l.toPort === 'side' ? 'side' : ''} ${l.muted ? 'muted' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}` });
+    const d = pathD(portPos(a, true, l.fromPort), portPos(b, false, l.toPort));
+    // flip/flop: the output that isn't playing is drawn faded
+    const idle = isFlipFlop(a) && ((l.fromPort === 'out2') === a.fx.switch.on);
+    const p = svgEl('path', { d, 'data-link': l.id, class: `${l.toPort === 'side' ? 'side' : ''} ${l.muted ? 'muted' : ''} ${idle ? 'idle' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}` });
     if (l.color) p.style.stroke = l.color;
     const hit = svgEl('path', { d, class: 'hit', 'data-link': l.id });
     hit.addEventListener('mousedown', e => { e.stopPropagation(); select('link', l.id); openSide('link', l.id); });
@@ -897,13 +918,13 @@ function drawWires() {
   }
 }
 
-function startWire(e, n) {
+function startWire(e, n, fromPort = null) {
   e.stopPropagation();
   e.preventDefault();
   const svg = $('#wires');
   const temp = svgEl('path', { class: 'temp' });
   svg.append(temp);
-  const a = portPos(n, true);
+  const a = portPos(n, true, fromPort);
   const move = ev => temp.setAttribute('d', pathD(a, toWorld(ev.clientX, ev.clientY)));
   const up = ev => {
     document.removeEventListener('mousemove', move);
@@ -922,8 +943,8 @@ function startWire(e, n) {
       const localY = toWorld(ev.clientX, ev.clientY).y - to.y;
       if (target.closest('.port.trig') || (!target.closest('.port.in') && localY > 38 && localY < 72)) toPort = 'side';
     }
-    if (S.graph.links.some(l => l.from === n.id && l.to === to.id && (l.toPort || null) === toPort)) return;
-    const link = { id: uid(), from: n.id, to: to.id, gainDb: 0, muted: false, toPort };
+    if (S.graph.links.some(l => l.from === n.id && l.to === to.id && (l.toPort || null) === toPort && (l.fromPort || null) === fromPort)) return;
+    const link = { id: uid(), from: n.id, to: to.id, gainDb: 0, muted: false, toPort, fromPort };
     S.graph.links.push(link);
     save();
     drawWires();
@@ -1167,10 +1188,13 @@ function renderFx(body, n) {
     body.append(section('Switch', null, null,
       el('div', { class: 'note' }, (w.mode || 'toggle') === 'toggle'
         ? 'Audio passes through while it\'s ON. One press of the hotkey turns it OFF (silent), the next press turns it back ON. It fades quickly, so there\'s no click.'
+        : w.mode === 'flipflop' ? 'Flip/flop: two outputs on the right (1 and 2). The sound goes to one of them; each press of the hotkey swaps it to the other, with a quick fade. Wire Out 1 and Out 2 to different places (e.g. headphones and speakers).'
         : w.mode === 'hold-talk' ? 'Push-to-talk: silent until you hold the hotkey down. Let go and it goes quiet again.'
         : 'Push-to-mute: audio passes through, except while you hold the hotkey down.'),
       el('div', { class: 'field wide' }, el('label', {}, 'Mode'), switchModeSelect(n)),
-      check('On (audio passes through)', w, 'on', () => refreshNode(n.id)),
+      w.mode === 'flipflop'
+        ? check('Send to Out 1 (untick for Out 2)', w, 'on', () => { refreshNode(n.id); drawWires(); })
+        : check('On (audio passes through)', w, 'on', () => refreshNode(n.id)),
       slider('Fade time', w, 'fadeMs', 1, 500, 1, fmtMs),
       hotkeyField('Hotkey', SWITCH_ACTION[w.mode || 'toggle'], n)));
   }
@@ -1644,8 +1668,16 @@ function switchModeSelect(n) {
     w.mode = e.target.value;
     const now = SWITCH_ACTION[w.mode];
     for (const h of S.hotkeys) if (h.target === n.id && h.action === old) h.action = now;
-    w.on = w.mode !== 'hold-talk'; // push-to-talk starts silent
-    save(); refreshNode(n.id); syncSide(n);
+    w.on = w.mode !== 'hold-talk'; // push-to-talk starts silent (flip/flop starts on Out 1)
+    if (w.mode !== 'flipflop') {
+      // Out 2 is gone: its wires move to the normal output (dropping exact duplicates).
+      for (const l of S.graph.links.filter(l => l.from === n.id && l.fromPort === 'out2')) {
+        if (S.graph.links.some(o => o !== l && o.from === n.id && o.to === l.to && !o.fromPort && (o.toPort || null) === (l.toPort || null)))
+          S.graph.links = S.graph.links.filter(o => o !== l);
+        else l.fromPort = null;
+      }
+    }
+    save(); refreshNode(n.id); drawWires(); syncSide(n);
   } }, ...Object.entries(SWITCH_MODES).map(([k, v]) => el('option', { value: k, selected: k === (w.mode || 'toggle') }, v)));
 }
 const heldKeys = new Map(); // in-window push-to-talk keys being held (code → binding)

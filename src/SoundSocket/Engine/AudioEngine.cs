@@ -39,13 +39,37 @@ internal interface IPushTarget
     void Push(ReadOnlySpan<float> block);
 }
 
-/// <summary>A wire. Its volume/mute can change live.</summary>
+/// <summary>A wire. Its volume/mute can change live; changes fade over one block so they don't click.</summary>
 internal abstract class EdgeRt
 {
     public readonly string Id;
     public volatile float Gain = 1;
     public volatile bool Muted;
+    private float _cur = float.NaN;
     protected EdgeRt(string id) => Id = id;
+
+    /// <summary>The gain for this block: (start, end). Equal when nothing is changing.</summary>
+    protected (float From, float To) NextGain()
+    {
+        float target = Muted ? 0f : Gain;
+        float from = float.IsNaN(_cur) ? target : _cur;
+        _cur = target;
+        return (from, target);
+    }
+
+    /// <summary>dst (+)= src × a gain going from→to across the block.</summary>
+    protected static void Ramp(ReadOnlySpan<float> src, Span<float> dst, float from, float to, bool add)
+    {
+        int frames = src.Length / AudioFormat.Channels;
+        float step = frames > 0 ? (to - from) / frames : 0;
+        float g = from;
+        for (int i = 0; i + 1 < src.Length; i += 2)
+        {
+            g += step;
+            if (add) { dst[i] += src[i] * g; dst[i + 1] += src[i + 1] * g; }
+            else { dst[i] = src[i] * g; dst[i + 1] = src[i + 1] * g; }
+        }
+    }
 }
 
 /// <summary>
@@ -89,9 +113,10 @@ internal sealed class LinkRt : EdgeRt, IPushTarget
         int got = Buffer.Read(tmp);
         if (got < need) _primed = false; // ran dry: refill before playing again
 
-        float g = Muted ? 0f : Gain;
-        if (g == 0f) return;
-        for (int i = 0; i < got; i++) mix[i] += tmp[i] * g;
+        var (from, to) = NextGain();
+        if (from == 0f && to == 0f) return;
+        if (from == to) { for (int i = 0; i < got; i++) mix[i] += tmp[i] * to; return; }
+        Ramp(tmp[..got], mix, from, to, add: true);
     }
 }
 
@@ -105,11 +130,12 @@ internal sealed class InlineEdge : EdgeRt, IPushTarget
 
     public void Push(ReadOnlySpan<float> block)
     {
-        float g = Muted ? 0f : Gain;
-        if (g == 1f) { _target.Push(block); return; }
+        var (from, to) = NextGain();
+        if (from == 1f && to == 1f) { _target.Push(block); return; }
         if (_tmp.Length < block.Length) _tmp = new float[block.Length * 2];
         var t = _tmp.AsSpan(0, block.Length);
-        for (int i = 0; i < t.Length; i++) t[i] = block[i] * g;
+        if (from == to) for (int i = 0; i < t.Length; i++) t[i] = block[i] * to;
+        else Ramp(block, t, from, to, add: false);
         _target.Push(t);
     }
 }
@@ -659,7 +685,10 @@ public sealed class AudioEngine : IDisposable
         {
             if (!_edges.TryGetValue(l.Id, out var e)) continue;
             e.Gain = Db.ToGain(l.GainDb);
-            e.Muted = l.Muted;
+            // Flip/flop Switch: On sends to Out 1, Off sends to Out 2.
+            bool idle = nodes.TryGetValue(l.From, out var from) && from.Type == NodeTypes.Switch
+                && from.Fx.Switch.Mode == SwitchModes.FlipFlop && (l.FromPort == Ports.Out2) == from.Fx.Switch.On;
+            e.Muted = l.Muted || idle;
         }
     }
 

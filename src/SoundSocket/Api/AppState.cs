@@ -177,6 +177,7 @@ public sealed class AppState : IDisposable
                     bool on = !node.Fx.Switch.On;
                     var nid = node.Id;
                     ApplyAction(s, x => { if (NodeIn(x, nid) is { } nn) nn.Fx.Switch.On = on; });
+                    if (node.Fx.Switch.Mode == SwitchModes.FlipFlop) return $"{node.Name}: → Out {(on ? 1 : 2)}";
                     return $"{node.Name}: {(on ? "on (audio passes)" : "off (silent)")}";
                 }
                 if (node.Type == NodeTypes.Fader && action is HotkeyActions.ToggleSwitch or HotkeyActions.FaderUp or HotkeyActions.FaderDown)

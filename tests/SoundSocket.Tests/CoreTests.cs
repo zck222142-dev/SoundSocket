@@ -1015,3 +1015,54 @@ public class BugScrubTests
         Assert.AreEqual(Db.ToGain(-6), x[0], 1e-4);
     }
 }
+
+[TestClass]
+public class FlipFlopTests
+{
+    [TestMethod]
+    public void SecondOutputOnlyOnFlipFlopSwitches()
+    {
+        var s = new AppSettings();
+        var sw = new NodeConfig { Id = "ff", Type = NodeTypes.Switch };
+        sw.Fx.Switch.Mode = SwitchModes.FlipFlop;
+        var plain = new NodeConfig { Id = "sw", Type = NodeTypes.Switch };
+        s.Graph.Nodes.AddRange([sw, plain, new NodeConfig { Id = "spk2", Type = NodeTypes.Output }]);
+        s.Graph.Links.Add(new LinkConfig { Id = "a", From = "mic", To = "ff" });
+        s.Graph.Links.Add(new LinkConfig { Id = "b", From = "ff", To = "speakers" });
+        s.Graph.Links.Add(new LinkConfig { Id = "c", From = "ff", To = "spk2", FromPort = Ports.Out2 });
+        s.Graph.Links.Add(new LinkConfig { Id = "d", From = "ff", To = "speakers", FromPort = Ports.Out2 }); // both outputs to one place is allowed
+        s.Graph.Links.Add(new LinkConfig { Id = "e", From = "sw", To = "spk2", FromPort = Ports.Out2 });  // not flip/flop: back to the normal output
+        SettingsStore.Normalize(s);
+        Assert.AreEqual(Ports.Out2, s.Graph.Links.First(l => l.Id == "c").FromPort);
+        Assert.IsNotNull(s.Graph.Links.FirstOrDefault(l => l.Id == "d"));
+        Assert.IsNull(s.Graph.Links.First(l => l.Id == "e").FromPort);
+    }
+
+    [TestMethod]
+    public void FlipFlopPedalAlwaysPassesSound()
+    {
+        // The wires do the switching; the pedal itself stays open on both settings.
+        var g = new SmoothGain();
+        g.UpdateSwitch(new SwitchConfig { On = false, Mode = SwitchModes.FlipFlop, FadeMs = 1 });
+        var x = Enumerable.Repeat(1f, 4800).ToArray();
+        g.Process(x);
+        Assert.AreEqual(1f, x[^1], 1e-3);
+    }
+
+    [TestMethod]
+    public void HotkeySaysWhichOutput()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ss-ff-{Guid.NewGuid():n}.json");
+        var s = new AppSettings();
+        var sw = new NodeConfig { Id = "ff", Type = NodeTypes.Switch };
+        sw.Fx.Switch.Mode = SwitchModes.FlipFlop;
+        s.Graph.Nodes.Add(sw);
+        var st = new SoundSocket.Api.AppState(new SettingsStore(path), SettingsStore.Normalize(s), new SoundSocket.Audio.NullBackend());
+        try
+        {
+            StringAssert.Contains(st.RunAction(HotkeyActions.ToggleSwitch, "ff"), "Out 2");
+            StringAssert.Contains(st.RunAction(HotkeyActions.ToggleSwitch, "ff"), "Out 1");
+        }
+        finally { st.Dispose(); File.Delete(path); }
+    }
+}

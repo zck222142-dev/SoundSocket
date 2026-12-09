@@ -209,7 +209,8 @@ public sealed class SettingsStore
             n.Fx.Distortion ??= new DistortionConfig();
             n.Fx.Gain ??= new GainConfig();
             n.Fx.Switch ??= new SwitchConfig();
-            n.Fx.Switch.Mode ??= SwitchModes.Toggle;
+            if (n.Fx.Switch.Mode is not (SwitchModes.Toggle or SwitchModes.HoldToTalk or SwitchModes.HoldToMute or SwitchModes.FlipFlop))
+                n.Fx.Switch.Mode = SwitchModes.Toggle;
             if (n.Type == NodeTypes.Soundboard) n.Clips ??= [];
             NormalizeExpert(n.Fx);
             n.Fx.Fader ??= new FaderConfig();
@@ -231,7 +232,9 @@ public sealed class SettingsStore
             if (!NodeTypes.HasOutput(a.Type) || !NodeTypes.HasInput(b.Type)) continue;
             // Only a Ducker has a trigger socket.
             if (l.ToPort != Ports.Side || b.Type != NodeTypes.Ducker) l.ToPort = null;
-            if (kept.Any(k => k.From == l.From && k.To == l.To && k.ToPort == l.ToPort)) continue;
+            // Only a Switch in flip/flop mode has a second output; otherwise the wire joins the normal one.
+            if (l.FromPort != Ports.Out2 || a.Type != NodeTypes.Switch || a.Fx.Switch.Mode != SwitchModes.FlipFlop) l.FromPort = null;
+            if (kept.Any(k => k.From == l.From && k.To == l.To && k.ToPort == l.ToPort && k.FromPort == l.FromPort)) continue;
             if (Reaches(kept, l.To, l.From)) continue; // would create a loop
             kept.Add(l);
         }

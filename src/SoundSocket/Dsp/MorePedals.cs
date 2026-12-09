@@ -470,7 +470,7 @@ public sealed class SmoothGain
 
     public void UpdateSwitch(SwitchConfig c)
     {
-        _target = c.On ? 1f : 0f;
+        _target = c.On || c.Mode == SwitchModes.FlipFlop ? 1f : 0f; // flip/flop: the wires switch, not the pedal
         _coef = Db.TimeCoef(Math.Clamp(c.FadeMs, 1, 2000) / 4); // ~fully there after FadeMs
     }
 

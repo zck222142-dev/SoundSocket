@@ -157,10 +157,14 @@ public sealed class LinkConfig
     public string? Color { get; set; }
     /// <summary>Which socket on the receiving node: null = the normal input, "side" = a Ducker's trigger.</summary>
     public string? ToPort { get; set; }
+    /// <summary>Which socket on the sending node: null = the normal output, "out2" = a flip/flop Switch's second output.</summary>
+    public string? FromPort { get; set; }
 }
 
 public static class Ports
 {
+    /// <summary>The second output of a Switch in flip/flop mode.</summary>
+    public const string Out2 = "out2";
     public const string Side = "side";
 }
 
@@ -187,6 +191,8 @@ public sealed class FxConfig
 
 public static class SwitchModes
 {
+    /// <summary>Two outputs: the hotkey swaps the sound between Out 1 and Out 2. On = Out 1.</summary>
+    public const string FlipFlop = "flipflop";
     public const string Toggle = "toggle";       // press = on/off
     public const string HoldToTalk = "hold-talk"; // silent unless the key is held (push-to-talk)
     public const string HoldToMute = "hold-mute"; // passes unless the key is held (push-to-mute)
