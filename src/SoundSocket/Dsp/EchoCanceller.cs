@@ -46,6 +46,7 @@ public sealed class EchoCanceller
     private readonly double[] _gain = new double[Bins];
     private readonly float[] _out = new float[N];
     private int _outPos;
+    private double _ratioAvg = 1;
     private double _leak = 1;   // leftover echo ÷ echo; 1 = hasn't learned the room yet
     private double _strength = 0.5, _floor = 0.1;
     private readonly double[] _yfgBlock = new double[N], _efgBlock = new double[N];
@@ -153,8 +154,12 @@ public sealed class EchoCanceller
 
         // Talking at the same time? Then what's left is much louder than the usual leftover echo.
         // (Only once it has learned the room; before that everything looks like that.)
-        double ratio = efgPow / Math.Max(1e-12, SumSq(_yfgBlock));
-        bool bothTalking = hearing && _leak < 0.3 && ratio > 8 * _leak;
+        // Only judged when there's an echo estimate to compare with (a silent or gated mic, or a
+        // filter that hasn't learned anything yet, would otherwise look like "no echo left at all").
+        double yPow = SumSq(_yfgBlock);
+        bool hasEstimate = yPow > 1e-7 * N;
+        double ratio = hasEstimate ? efgPow / yPow : 1;
+        bool bothTalking = hearing && hasEstimate && _leak < 0.3 && ratio > 8 * _leak;
 
         // 3. The learner adapts (only while the speakers are playing; very slowly while you both talk,
         //    so it doesn't start learning your voice as if it were echo).
@@ -210,8 +215,13 @@ public sealed class EchoCanceller
             _errPow = 0.95 * _errPow + 0.05 * efgPow / N;
             _erleDb = (float)Math.Clamp(10 * Math.Log10((_micPow + 1e-12) / (_errPow + 1e-12)), 0, 60);
             if ((_constrain & 15) == 0) _delayMs = (float)(PeakBlock() * N * 1000.0 / AudioFormat.SampleRate);
-            // Leftover echo estimate: falls quickly, rises slowly (so talking over them doesn't raise it much).
-            _leak = Math.Clamp(Math.Min(_leak * 1.002, ratio), 0.002, 1);
+            // Leftover echo estimate: follows the (smoothed) ratio down, rises only slowly, so talking
+            // over them doesn't raise it much and one odd block doesn't drop it.
+            if (hasEstimate)
+            {
+                _ratioAvg = 0.8 * _ratioAvg + 0.2 * ratio;
+                _leak = Math.Clamp(Math.Min(_leak * 1.002, _ratioAvg), 0.002, 1);
+            }
         }
 
         // 5. Clean-up stage → output.
