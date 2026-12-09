@@ -1022,6 +1022,7 @@ function renderFx(body, n) {
   body.append(el('label', { class: 'check' },
     el('input', { type: 'checkbox', checked: !n.bypass, onchange: e => { n.bypass = !e.target.checked; save(); refreshNode(n.id); } }),
     'Pedal on (untick to bypass)'));
+  if (n.type === 'switch' || n.type === 'fader') body.lastChild.remove(); // these are the on/off control themselves
 
   if (n.type === 'gate') {
     const g = f.gate;
@@ -1693,7 +1694,7 @@ function actionTargets(action) {
     case 'faderlevel': return named(S.graph.nodes.filter(n => n.type === 'fader'));
     case 'nodevolume': return named(S.graph.nodes.filter(n => TYPES[n.type] && (TYPES[n.type].kind === 'src' || TYPES[n.type].kind === 'dst')));
     case 'monitor': return named(S.graph.nodes.filter(n => hasOut(n.type)));
-    case 'bypass': return named(S.graph.nodes.filter(n => (TYPES[n.type] || {}).kind === 'fx'));
+    case 'bypass': return named(S.graph.nodes.filter(n => (TYPES[n.type] || {}).kind === 'fx' && n.type !== 'switch' && n.type !== 'fader'));
     case 'switch': return named(S.graph.nodes.filter(n => n.type === 'switch' || n.type === 'fader'));
     case 'faderup': case 'faderdown': return named(S.graph.nodes.filter(n => n.type === 'fader'));
     default: return named(S.graph.nodes.filter(n => TYPES[n.type] && !isDecoration(n.type)));

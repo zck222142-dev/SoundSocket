@@ -676,7 +676,9 @@ public sealed class AudioEngine : IDisposable
         {
             if (!nodes.TryGetValue(fx.Node.Id, out var n)) continue;
             fx.Pedal.Update(n.Fx);
-            fx.Bypass = n.Bypass;
+            // A Switch or Slider *is* the on/off control: "bypassing" it would let sound through
+            // whatever its button says (with nothing on the pedal showing why), so it can't be bypassed.
+            fx.Bypass = n.Bypass && n.Type is not (NodeTypes.Switch or NodeTypes.Fader);
         }
         foreach (var sink in _sinks)
         {

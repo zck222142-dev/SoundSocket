@@ -1254,3 +1254,29 @@ public class EchoCancellerTests
         Assert.AreEqual(Ports.Side, s.Graph.Links.First(l => l.Id == "r").ToPort);
     }
 }
+
+[TestClass]
+public class SwitchBypassTests
+{
+    [TestMethod]
+    public void SwitchesAndSlidersCantBeBypassed()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "sw", Type = NodeTypes.Switch, Bypass = true });
+        s.Graph.Nodes.Add(new NodeConfig { Id = "f", Type = NodeTypes.Fader, Bypass = true });
+        s.Graph.Nodes.Add(new NodeConfig { Id = "g", Type = NodeTypes.Gain, Bypass = true });
+        SettingsStore.Normalize(s);
+        Assert.IsFalse(s.Graph.Nodes.First(n => n.Id == "sw").Bypass);
+        Assert.IsFalse(s.Graph.Nodes.First(n => n.Id == "f").Bypass);
+        Assert.IsTrue(s.Graph.Nodes.First(n => n.Id == "g").Bypass); // other pedals still can
+
+        var path = Path.Combine(Path.GetTempPath(), $"ss-byp-{Guid.NewGuid():n}.json");
+        var st = new SoundSocket.Api.AppState(new SettingsStore(path), s, new SoundSocket.Audio.NullBackend());
+        try
+        {
+            StringAssert.Contains(st.RunAction(HotkeyActions.ToggleBypass, "sw"), "can't be bypassed");
+            Assert.IsFalse(st.Settings.Graph.Nodes.First(n => n.Id == "sw").Bypass);
+        }
+        finally { st.Dispose(); File.Delete(path); }
+    }
+}

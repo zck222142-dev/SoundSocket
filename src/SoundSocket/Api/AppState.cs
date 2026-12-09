@@ -262,6 +262,7 @@ public sealed class AppState : IDisposable
                 if (action == HotkeyActions.ToggleBypass)
                 {
                     if (!NodeTypes.IsEffect(node.Type)) return "That isn't a pedal.";
+                    if (node.Type is NodeTypes.Switch or NodeTypes.Fader) return $"{node.Name} can't be bypassed: use its own on/off instead.";
                     bool bp = !node.Bypass;
                     var bid = node.Id;
                     ApplyAction(s, x => { if (NodeIn(x, bid) is { } nn) nn.Bypass = bp; });

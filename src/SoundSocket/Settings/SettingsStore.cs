@@ -223,6 +223,7 @@ public sealed class SettingsStore
                 n.Fx.Switch.Mode = SwitchModes.Toggle;
             if (n.Type == NodeTypes.Soundboard) n.Clips ??= [];
             NormalizeExpert(n.Fx);
+            if (n.Type is NodeTypes.Switch or NodeTypes.Fader) n.Bypass = false; // see AudioEngine: these can't be bypassed
             n.Fx.Replay ??= new ReplayConfig();
             n.Fx.Echo ??= new EchoConfig();
             if (!EchoConfig.Choices.Contains(n.Fx.Echo.MaxDelayMs)) n.Fx.Echo.MaxDelayMs = 250;

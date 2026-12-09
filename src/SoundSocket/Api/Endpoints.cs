@@ -42,12 +42,14 @@ public static class Endpoints
         api.MapGet("/devices", () =>
         {
             var b = state.Backend;
+            // If the sound system can't be reached, still answer (empty lists), so the window loads.
+            static T Try<T>(Func<T> f, T fallback) { try { return f(); } catch (Exception e) { Log.Warn($"Listing devices: {e.Message}"); return fallback; } }
             return Results.Json(new
             {
-                inputs = b.GetInputs(),
-                outputs = b.GetOutputs(),
+                inputs = Try(() => b.GetInputs(), []),
+                outputs = Try(() => b.GetOutputs(), []),
                 loopbacks = b.GetLoopbacks(),
-                apps = b.GetApps(),
+                apps = Try(() => b.GetApps(), []),
                 supportsAppCapture = b.SupportsAppCapture,
                 supportsVirtualDevices = b.SupportsVirtualDevices,
                 isWindows = OperatingSystem.IsWindows(),
