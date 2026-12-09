@@ -162,9 +162,9 @@ public sealed class AppState : IDisposable
 
             case HotkeyActions.SaveReplay:
             {
-                if (!Engine.HasReplay) return "Add an Instant replay node and wire something into it first.";
                 if (!string.IsNullOrEmpty(target) && !Settings.Graph.Nodes.Any(n => n.Id == target && n.Type == NodeTypes.Replay))
                     return "That Instant replay node doesn't exist anymore.";
+                if (!Engine.HasReplay) return "Add an Instant replay node and wire something into it first.";
                 var saved = Engine.SaveReplays(target);
                 if (saved.Count == 0) return "Nothing to save yet: the replay is still empty.";
                 var first = saved[0];
