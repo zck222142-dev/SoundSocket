@@ -173,6 +173,15 @@ public sealed class AppState : IDisposable
                     : $"💾 Saved {saved.Count} replays.";
             }
 
+            case HotkeyActions.PlayReplay:
+            case HotkeyActions.StopReplay:
+            {
+                var node = Settings.Graph.Nodes.FirstOrDefault(n => n.Id == target && n.Type == NodeTypes.Replay);
+                if (node == null) return "Pick an Instant replay node.";
+                if (action == HotkeyActions.StopReplay) { Engine.StopReplay(node.Id); return "■ Replay stopped."; }
+                return Engine.PlayReplay(node.Id, null);
+            }
+
             case HotkeyActions.Scene:
             {
                 var st = Settings;

@@ -85,6 +85,57 @@ public static class Endpoints
         });
         api.MapGet("/pedal/{id}/meter", (string id) => Results.Json(state.Engine.ReadPedalMeter(id) ?? new { }));
 
+        // Instant replay editor: grab a copy, trim it, play it out of the node's socket, save it.
+        object TakeJson(string id, ReplayTake? t, int peaks) => t == null
+            ? new { id, seconds = 0.0, version = 0, peaks = Array.Empty<float>(), edit = new ReplayEdit(), position = (double?)null, grabbedAt = (DateTime?)null }
+            : new { id, seconds = t.Seconds, version = t.Version, peaks = t.Peaks(peaks), edit = t.Edit.Clamped(t.Seconds), position = state.Engine.ReplayPosition(id), grabbedAt = (DateTime?)t.GrabbedAt };
+        NodeConfig? ReplayNode(string id) => state.Settings.Graph.Nodes.FirstOrDefault(n => n.Id == id && n.Type == NodeTypes.Replay);
+
+        api.MapGet("/replay/{id}", (string id, int? peaks) =>
+            ReplayNode(id) == null ? Results.NotFound() : Results.Json(TakeJson(id, state.Engine.TakeFor(id), peaks ?? 1200)));
+        api.MapGet("/replay/{id}/position", (string id) => Results.Json(new { position = state.Engine.ReplayPosition(id) }));
+        api.MapPost("/replay/{id}/grab", (string id, int? peaks) =>
+        {
+            if (ReplayNode(id) == null) return Results.NotFound();
+            var t = state.Engine.GrabReplay(id);
+            return t == null ? Results.BadRequest("Nothing to grab yet: the replay is still empty.") : Results.Json(TakeJson(id, t, peaks ?? 1200));
+        });
+        api.MapPost("/replay/{id}/play", (string id, ReplayEdit? edit) =>
+            ReplayNode(id) == null ? Results.NotFound() : Results.Json(new { message = state.Engine.PlayReplay(id, edit) }));
+        api.MapPost("/replay/{id}/stop", (string id) => { state.Engine.StopReplay(id); return Results.Json(new { ok = true }); });
+        api.MapPost("/replay/{id}/edit", (string id, ReplayEdit edit) =>
+        {
+            var t = state.Engine.TakeFor(id);
+            if (t == null) return Results.BadRequest("Grab the replay first.");
+            t.Edit = edit.Clamped(t.Seconds);
+            return Results.Json(new { edit = t.Edit });
+        });
+        api.MapGet("/replay/{id}/peak", (string id, double start, double end) =>
+            Results.Json(new { peak = state.Engine.TakeFor(id)?.PeakBetween(start, end) ?? 0 }));
+        api.MapPost("/replay/{id}/save", (string id, ReplayEdit? edit) =>
+        {
+            var node = ReplayNode(id);
+            if (node == null) return Results.NotFound();
+            try
+            {
+                var path = state.Engine.SaveTake(id, node.Name, edit);
+                return Results.Json(new { path, message = $"💾 Saved {Path.GetFileName(path)}" });
+            }
+            catch (Exception e) { return Results.BadRequest(e.Message); }
+        });
+        // Turns the trimmed take into a soundboard sound file; the window then adds it as a button.
+        api.MapPost("/replay/{id}/sound", (string id, ReplayEdit? edit) =>
+        {
+            var t = state.Engine.TakeFor(id);
+            if (t == null) return Results.BadRequest("Grab the replay first.");
+            try
+            {
+                var (file, seconds) = SoundStore.Save(ReplayTake.ToWav(t.Render(edit)));
+                return Results.Json(new { file, seconds });
+            }
+            catch (Exception e) { return Results.BadRequest(e.Message); }
+        });
+
         api.MapPost("/engine/restart", () => Results.Json(new { message = state.RunAction(HotkeyActions.Restart, null) }));
 
         api.MapPost("/action", (ActionRequest r) => Results.Json(new { message = state.RunAction(r.Action, r.Target) }));

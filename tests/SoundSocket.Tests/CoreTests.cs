@@ -1315,3 +1315,104 @@ public class BugScrub2Tests
         finally { File.Delete(path); }
     }
 }
+
+[TestClass]
+public class ReplayEditTests
+{
+    private static ReplayTake Take(double seconds, short level = 16384)
+    {
+        var d = new short[(int)(seconds * 48000) * 2];
+        Array.Fill(d, level);
+        return new ReplayTake(d);
+    }
+
+    [TestMethod]
+    public void TrimKeepsOnlyThePickedPart()
+    {
+        var t = Take(10);
+        var r = t.Render(new ReplayEdit { Start = 2, End = 5 });
+        Assert.AreEqual(3 * 48000 * 2, r.Length);
+        Assert.AreEqual(0.5f, r[1000], 0.001f);
+    }
+
+    [TestMethod]
+    public void VolumeAndFadesShapeTheClip()
+    {
+        var t = Take(4);
+        var r = t.Render(new ReplayEdit { GainDb = -6.0206, FadeInMs = 500, FadeOutMs = 1000 });
+        Assert.AreEqual(0f, r[0], 0.001f);                       // starts silent
+        Assert.AreEqual(0.25f, r[2 * 48000 * 2], 0.002f);        // middle: half of 0.5
+        Assert.AreEqual(0f, r[^1], 0.002f);                       // ends silent
+        Assert.IsTrue(r[(int)(0.25 * 48000) * 2] is > 0.05f and < 0.25f); // halfway through the fade in
+    }
+
+    [TestMethod]
+    public void SillyEditsAreMadeSafe()
+    {
+        var e = new ReplayEdit { Start = 50, End = -3, GainDb = 99, FadeInMs = 9e9, FadeOutMs = double.NaN }.Clamped(10);
+        Assert.IsTrue(e.Start < e.End && e.End <= 10 && e.End - e.Start >= 0.049);
+        Assert.AreEqual(24, e.GainDb);
+        Assert.IsTrue(e.FadeInMs + e.FadeOutMs <= (e.End - e.Start) * 1000 + 0.001);
+        var loud = Take(1, 30000).Render(new ReplayEdit { GainDb = 24 });
+        Assert.IsTrue(loud.All(v => v <= 1f)); // never past the top
+    }
+
+    [TestMethod]
+    public void WavComesOutReadable()
+    {
+        var samples = Take(1).Render();
+        var back = SoundStore.Decode(ReplayTake.ToWav(samples));
+        Assert.AreEqual(samples.Length, back.Length);
+        Assert.AreEqual(samples[500], back[500], 0.0001f);
+    }
+
+    [TestMethod]
+    public void PeaksAndLoudestBit()
+    {
+        var d = new short[48000 * 2 * 2];
+        d[48000 * 2 + 10] = 32767 / 2; // one loud sample in the second second
+        var t = new ReplayTake(d);
+        Assert.AreEqual(0f, t.PeakBetween(0, 0.9), 0.0001f);
+        Assert.AreEqual(0.5f, t.PeakBetween(0.9, 2), 0.001f);
+        var p = t.Peaks(100);
+        Assert.AreEqual(100, p.Length);
+        Assert.AreEqual(0.5f, p.Max(), 0.001f);
+    }
+
+    [TestMethod]
+    public void ReplayNodeCanBeWiredOutButNotInALoop()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "rp", Type = NodeTypes.Replay });
+        s.Graph.Nodes.Add(new NodeConfig { Id = "g", Type = NodeTypes.Gain });
+        s.Graph.Links.Add(new LinkConfig { Id = "in", From = "mic", To = "rp" });
+        s.Graph.Links.Add(new LinkConfig { Id = "out", From = "rp", To = "speakers" });
+        s.Graph.Links.Add(new LinkConfig { Id = "a", From = "rp", To = "g" });
+        s.Graph.Links.Add(new LinkConfig { Id = "loop", From = "g", To = "rp" });
+        var n = SettingsStore.Normalize(s);
+        var ids = n.Graph.Links.Select(l => l.Id).ToList();
+        CollectionAssert.Contains(ids, "in");
+        CollectionAssert.Contains(ids, "out");
+        CollectionAssert.Contains(ids, "a");
+        CollectionAssert.DoesNotContain(ids, "loop");
+    }
+
+    [TestMethod]
+    public void PlayingAReplayWithNothingInIt()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ss-rpe-{Guid.NewGuid():n}.json");
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "rp", Type = NodeTypes.Replay, Name = "Replay" });
+        s.Graph.Links.Add(new LinkConfig { Id = "w", From = "mic", To = "rp" });
+        var st = new SoundSocket.Api.AppState(new SettingsStore(path), SettingsStore.Normalize(s), new SoundSocket.Audio.NullBackend());
+        try
+        {
+            StringAssert.Contains(st.RunAction(HotkeyActions.PlayReplay, "nope"), "Pick an Instant replay");
+            var msg = st.RunAction(HotkeyActions.PlayReplay, "rp");
+            Assert.IsTrue(msg.Contains("empty") || msg.Contains("isn't running"), msg);
+            StringAssert.Contains(st.RunAction(HotkeyActions.StopReplay, "rp"), "stopped");
+            Assert.IsNull(st.Engine.ReplayPosition("rp"));
+        }
+        finally { st.Dispose(); File.Delete(path); }
+    }
+}

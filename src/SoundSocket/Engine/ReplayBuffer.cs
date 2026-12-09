@@ -54,6 +54,9 @@ public sealed class ReplayBuffer
     /// <summary>Seconds of audio it has right now (less than Seconds until it has filled up).</summary>
     public double Available { get { lock (_lock) return _filled / (double)(AudioFormat.SampleRate * AudioFormat.Channels); } }
 
+    /// <summary>A copy of the kept audio (oldest first) to edit and play while the replay keeps going.</summary>
+    public short[] Grab() { lock (_lock) return Snapshot(); }
+
     /// <summary>The kept audio, oldest first.</summary>
     private short[] Snapshot()
     {

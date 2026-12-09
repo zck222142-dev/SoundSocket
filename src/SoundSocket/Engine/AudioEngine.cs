@@ -508,6 +508,7 @@ public sealed class AudioEngine : IDisposable
         // Free the memory of replay nodes that were deleted.
         var replayIds = s.Graph.Nodes.Where(n => n.Type == NodeTypes.Replay).Select(n => n.Id).ToHashSet();
         foreach (var gone in _replays.Keys.Where(k => !replayIds.Contains(k)).ToList()) _replays.Remove(gone);
+        foreach (var gone in _takes.Keys.Where(k => !replayIds.Contains(k)).ToList()) _takes.Remove(gone);
 
         var sources = new Dictionary<string, SourceRt>();
         var effects = new Dictionary<string, EffectRt>();
@@ -517,6 +518,8 @@ public sealed class AudioEngine : IDisposable
             if (NodeTypes.IsSource(n.Type)) sources[n.Id] = new SourceRt(n);
             else if (NodeTypes.IsEffect(n.Type)) effects[n.Id] = new EffectRt(n);
             else if (NodeTypes.IsSink(n.Type)) sinks[n.Id] = new SinkRt(n);
+            // An Instant replay is both: it records what comes in, and plays back grabbed takes out of its socket.
+            if (n.Type == NodeTypes.Replay) sources[n.Id] = new SourceRt(n);
         }
 
         // Pedals with 2+ wires in mix them on their own clock ("mixing pedals").
@@ -643,7 +646,7 @@ public sealed class AudioEngine : IDisposable
             try
             {
                 // A soundboard makes its own audio; everything else comes from a device.
-                stream = src.Node.Type == NodeTypes.Soundboard
+                stream = src.Node.Type is NodeTypes.Soundboard or NodeTypes.Replay
                     ? new SoundboardStream(src.OnData)
                     : _backend.OpenCapture(kind, src.Node.DeviceId, src.OnData);
                 stream.Faulted += e => OnFault(id, e);
@@ -686,8 +689,11 @@ public sealed class AudioEngine : IDisposable
             bool muteAll = s.MuteAll && sink.Node.Type is not (NodeTypes.Recorder or NodeTypes.Replay);
             if (sink.Node.Id == MonitorSinkId) { sink.Muted = muteAll; continue; }
             if (!nodes.TryGetValue(sink.Node.Id, out var n)) continue;
-            sink.Gain = Db.ToGain(n.GainDb);
-            sink.Muted = n.Muted || muteAll;
+            // On an Instant replay, volume and mute are for what it plays back (its source side).
+            // Recording into it always happens at full level, so muting playback never loses the replay.
+            bool replay = n.Type == NodeTypes.Replay;
+            sink.Gain = replay ? 1f : Db.ToGain(n.GainDb);
+            sink.Muted = !replay && (n.Muted || muteAll);
             if (n.Type == NodeTypes.Replay && _replays.TryGetValue(n.Id, out var rb)) rb.Resize(n.Fx.Replay.Seconds);
         }
         foreach (var (id, mon) in _monitorLinks)
@@ -714,6 +720,104 @@ public sealed class AudioEngine : IDisposable
     }
 
     public bool HasReplay { get { lock (_lock) return _sinks.Any(s => s.Node.Type == NodeTypes.Replay && s.Stream != null); } }
+
+    // ---- Grabbed takes: trim, play out, save ----
+
+    private sealed class TakeState
+    {
+        public required ReplayTake Take;
+        public long PlayStarted;   // Stopwatch timestamp; 0 = not playing
+        public double PlayStart;   // where in the take playback began (seconds)
+        public double PlayLength;  // seconds
+    }
+    private readonly Dictionary<string, TakeState> _takes = [];
+    private int _takeVersion;
+
+    /// <summary>Copies what the replay holds right now so it can be trimmed and played. Null if it has nothing yet.</summary>
+    public ReplayTake? GrabReplay(string nodeId)
+    {
+        lock (_lock)
+        {
+            if (!_replays.TryGetValue(nodeId, out var rb)) return null;
+            var data = rb.Grab();
+            if (data.Length == 0) return null;
+            StopTakeLocked(nodeId);
+            var take = new ReplayTake(data) { Version = ++_takeVersion };
+            _takes[nodeId] = new TakeState { Take = take };
+            return take;
+        }
+    }
+
+    public ReplayTake? TakeFor(string nodeId)
+    {
+        lock (_lock) return _takes.TryGetValue(nodeId, out var t) ? t.Take : null;
+    }
+
+    /// <summary>Plays the take out of the replay's socket (grabbing one first if there isn't one).</summary>
+    public string PlayReplay(string nodeId, ReplayEdit? edit)
+    {
+        lock (_lock)
+        {
+            var src = _sources.FirstOrDefault(x => x.Node.Id == nodeId && x.Node.Type == NodeTypes.Replay);
+            if (src?.Stream is not SoundboardStream sb) return "That Instant replay isn't running. Restart the engine.";
+            if (!_takes.ContainsKey(nodeId) && GrabReplay(nodeId) == null) return "Nothing to play yet: the replay is still empty.";
+            var st = _takes[nodeId];
+            if (edit != null) st.Take.Edit = edit.Clamped(st.Take.Seconds);
+            var e = st.Take.Edit.Clamped(st.Take.Seconds);
+            sb.Play("take", st.Take.Render(e), 1f);
+            st.PlayStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            st.PlayStart = e.Start;
+            st.PlayLength = e.End - e.Start;
+            return src.Outputs.Length == 0
+                ? "▶ Playing, but nothing is wired to the replay's socket, so you won't hear it."
+                : $"▶ Playing {st.PlayLength:0.0} s";
+        }
+    }
+
+    public void StopReplay(string nodeId)
+    {
+        lock (_lock) StopTakeLocked(nodeId);
+    }
+
+    private void StopTakeLocked(string nodeId)
+    {
+        if (_sources.FirstOrDefault(x => x.Node.Id == nodeId && x.Node.Type == NodeTypes.Replay)?.Stream is SoundboardStream sb) sb.StopAll();
+        if (_takes.TryGetValue(nodeId, out var st)) st.PlayStarted = 0;
+    }
+
+    /// <summary>Where playback is in the take (seconds), or null when it isn't playing.</summary>
+    public double? ReplayPosition(string nodeId)
+    {
+        lock (_lock)
+        {
+            if (!_takes.TryGetValue(nodeId, out var st) || st.PlayStarted == 0) return null;
+            double t = System.Diagnostics.Stopwatch.GetElapsedTime(st.PlayStarted).TotalSeconds;
+            if (t >= st.PlayLength) { st.PlayStarted = 0; return null; }
+            return st.PlayStart + t;
+        }
+    }
+
+    /// <summary>Writes the trimmed take to the recordings folder. Returns the file path.</summary>
+    public string SaveTake(string nodeId, string name, ReplayEdit? edit)
+    {
+        ReplayTake? take; string dir;
+        lock (_lock)
+        {
+            take = _takes.TryGetValue(nodeId, out var st) ? st.Take : null;
+            dir = _recordingsDir;
+            if (take != null && edit != null) take.Edit = edit.Clamped(take.Seconds);
+        }
+        if (take == null) throw new InvalidOperationException("Grab the replay first.");
+        var samples = take.Render();
+        Directory.CreateDirectory(dir);
+        var safe = string.Join("_", (string.IsNullOrWhiteSpace(name) ? "Replay" : name).Split(Path.GetInvalidFileNameChars()));
+        var stamp = $"{safe} clip {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
+        var path = Path.Combine(dir, stamp + ".wav");
+        for (int k = 2; File.Exists(path); k++) path = Path.Combine(dir, $"{stamp} ({k}).wav");
+        File.WriteAllBytes(path, ReplayTake.ToWav(samples));
+        Log.Info($"Saved replay clip: {path}");
+        return path;
+    }
 
     /// <summary>Saves the instant replay of one node (or all of them when nodeId is empty).</summary>
     public List<(string Name, string Path, double Seconds)> SaveReplays(string? nodeId)

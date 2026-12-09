@@ -170,7 +170,7 @@ const TYPES = {
   note:       { label: 'Note',            icon: '📝', kind: 'note' },
   group:      { label: 'Group',           icon: '▭', kind: 'group' },
 };
-const hasOut = type => !!TYPES[type] && (TYPES[type].kind === 'src' || TYPES[type].kind === 'fx'); // socket on the right
+const hasOut = type => !!TYPES[type] && (TYPES[type].kind === 'src' || TYPES[type].kind === 'fx' || type === 'replay'); // socket on the right (a replay plays its takes out of it)
 const hasIn = type => !!TYPES[type] && (TYPES[type].kind === 'fx' || TYPES[type].kind === 'dst');  // socket on the left
 /** Pedals with a second input socket: the Ducker's trigger, the echo canceller's speakers. */
 const hasSide = type => type === 'ducker' || type === 'echocancel';
@@ -192,9 +192,11 @@ const ACTIONS = {
   stopclips: 'Stop a soundboard',
   muteall: 'Mute all / unmute all',
   replay:  'Save instant replay',
+  playreplay: 'Play instant replay (trimmed)',
+  stopreplay: 'Stop instant replay playing',
 };
 // Hotkey actions that need something picked (a node, wire, scene or sound)
-const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown', 'ptt', 'ptm', 'scene', 'clip', 'stopclips', 'replay'];
+const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown', 'ptt', 'ptm', 'scene', 'clip', 'stopclips', 'replay', 'playreplay', 'stopreplay'];
 // Switch pedal modes, and the hotkey action each one uses
 const SWITCH_MODES = { toggle: 'Press to switch on/off', 'hold-talk': 'Push-to-talk (hold the key to talk)', 'hold-mute': 'Push-to-mute (hold the key to go silent)', flipflop: 'Flip/flop (swaps Out 1 ↔ Out 2)' };
 const SWITCH_ACTION = { toggle: 'switch', 'hold-talk': 'ptt', 'hold-mute': 'ptm', flipflop: 'switch' };
@@ -426,7 +428,7 @@ function nodeEl(n) {
 
     const val = el('span', { class: 'val' }, fmtDb(n.gainDb));
     const gain = el('input', {
-      type: 'range', min: -60, max: 12, step: 0.5, value: n.gainDb, title: 'Volume (double-click for 0 dB)',
+      type: 'range', min: -60, max: 12, step: 0.5, value: n.gainDb, title: n.type === 'replay' ? 'Playback volume (double-click for 0 dB). Recording always keeps the full level.' : 'Volume (double-click for 0 dB)',
       oninput: e => { n.gainDb = +e.target.value; val.textContent = fmtDb(n.gainDb); save(); },
       ondblclick: e => { n.gainDb = 0; e.target.value = 0; val.textContent = fmtDb(0); save(); },
     });
@@ -434,7 +436,7 @@ function nodeEl(n) {
 
     const row = el('div', { class: 'node-row' });
     row.append(toggleBtn('Mute', 'mute', n.muted, v => n.muted = v));
-    if (t.kind === 'src' && S.monitorEnabled) row.append(toggleBtn('Monitor', '', n.monitor, v => n.monitor = v));
+    if ((t.kind === 'src' || n.type === 'replay') && S.monitorEnabled) row.append(toggleBtn('Monitor', '', n.monitor, v => n.monitor = v));
     body.append(row);
   }
   body.append(el('div', { class: 'meter' }, el('i', { 'data-meter': n.id })));
@@ -1688,7 +1690,7 @@ function actionTargets(action) {
     case 'scene': return (S.scenes || []).map(sc => ({ id: sc.id, name: sc.name }));
     case 'clip': return S.graph.nodes.filter(n => n.type === 'soundboard').flatMap(n => (n.clips || []).map(c => ({ id: `${n.id}/${c.id}`, name: `${n.name}: ${c.name}` })));
     case 'stopclips': return named(S.graph.nodes.filter(n => n.type === 'soundboard'));
-    case 'replay': return named(S.graph.nodes.filter(n => n.type === 'replay'));
+    case 'replay': case 'playreplay': case 'stopreplay': return named(S.graph.nodes.filter(n => n.type === 'replay'));
     case 'ptt': case 'ptm': return named(S.graph.nodes.filter(n => n.type === 'switch'));
     case 'link': case 'linkvolume': return wires();
     case 'faderlevel': return named(S.graph.nodes.filter(n => n.type === 'fader'));
@@ -1718,7 +1720,9 @@ function replayControls(n) {
       else toast(res.message);
     } }, '💾 Save replay', el('small', {}, 'saves what you just heard')),
     hotkeyField('Hotkey', 'replay', n),
-    el('div', { class: 'note' }, 'Always keeps the last few seconds of what\'s wired in, in memory only. Nothing is saved until you press the button or hotkey. Saved to your recordings folder.'));
+    el('button', { class: 'btn accent', style: 'width:100%;margin-top:8px', title: 'Grab what it has, trim it, and play it out of this node\'s socket',
+      onmousedown: e => e.stopPropagation(), onclick: e => { e.stopPropagation(); openReplayEditor(n); } }, '✂ Edit & play out'),
+    el('div', { class: 'note' }, 'Always keeps the last few seconds of what\'s wired in, in memory only. Nothing is saved until you press the button or hotkey. Saved to your recordings folder. To play a replay back, wire this node\'s right socket to your headphones or Discord and press Edit & play out.'));
 }
 
 // ---------- MIDI controller ----------
@@ -2867,3 +2871,301 @@ async function init() {
 init().catch(e => {
   document.body.innerHTML = `<p style="padding:40px">Couldn't load SoundSocket: ${e.message}</p>`;
 });
+
+// ---------- Instant replay editor: grab, trim, play out ----------
+
+let rpx = null; // { n, take, edit, canvas, ... }
+
+const fmtSec = s => s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+
+async function openReplayEditor(n) {
+  closeReplayEditor();
+  let take;
+  try { take = await api(`/replay/${n.id}`); } catch (e) { toast(e.message); return; }
+  if (!take.seconds) {
+    try { take = await api(`/replay/${n.id}/grab`, 'POST'); }
+    catch (e) { toast((e.message || '').replace(/^"|"$/g, '') || 'Nothing to grab yet.'); return; }
+  }
+  const box = el('div', { class: 'eqx rpx' });
+  const canvas = el('canvas', { class: 'eqx-canvas rpx-canvas' });
+  const info = el('span', { class: 'muted rpx-info' });
+  const times = el('div', { class: 'rpx-times' });
+  const status = el('div', { class: 'rpx-status' });
+  const playBtn = el('button', { class: 'btn accent rpx-play', title: 'Play the trimmed part out of this node\'s socket (Space)', onclick: () => rpxPlay() }, '▶ Play out');
+  const stopBtn = el('button', { class: 'btn', title: 'Stop (Space)', onclick: () => rpxStop() }, '■ Stop');
+  const mk = (label, min, max, step, key, fmt, title) => {
+    const val = el('span', { class: 'val' });
+    const input = el('input', { type: 'range', min, max, step, title,
+      oninput: e => { rpx.edit[key] = +e.target.value; val.textContent = fmt(rpx.edit[key]); rpxChanged(); },
+      ondblclick: e => { rpx.edit[key] = 0; e.target.value = 0; val.textContent = fmt(0); rpxChanged(); } });
+    rpxSliders.push(() => { input.value = rpx.edit[key]; val.textContent = fmt(rpx.edit[key]); });
+    return el('label', { class: 'rpx-slider' }, el('span', {}, label), input, val);
+  };
+  rpxSliders = [];
+  const boards = () => S.graph.nodes.filter(x => x.type === 'soundboard');
+  const boardSel = el('select', { class: 'small', title: 'Which soundboard gets the new sound button' });
+  const fillBoards = () => {
+    boardSel.innerHTML = '';
+    for (const b of boards()) boardSel.append(el('option', { value: b.id }, b.name));
+    boardSel.append(el('option', { value: '__new' }, '+ New soundboard'));
+  };
+  fillBoards();
+
+  box.append(
+    el('div', { class: 'eqx-head' },
+      el('b', {}, `⏪ ${n.name}`), el('span', { class: 'muted' }, 'Replay editor'), info,
+      el('div', { class: 'grow' }),
+      el('button', { class: 'btn small', title: 'Throw this copy away and take what the replay has now', onclick: rpxGrab }, '⟳ Grab newest'),
+      el('button', { class: 'btn small accent', onclick: closeReplayEditor }, 'Done')),
+    el('div', { class: 'eqx-body' }, canvas, times,
+      el('div', { class: 'eqx-hint' }, 'Drag the yellow edges to trim · drag across the wave to pick a part · double-click for all of it · Space plays/stops')),
+    el('div', { class: 'rpx-bar' },
+      el('div', { class: 'rpx-group' }, playBtn, stopBtn),
+      el('div', { class: 'rpx-group col' },
+        mk('Volume', -24, 24, 0.5, 'gainDb', fmtDb, 'Volume of the clip (double-click for 0 dB)'),
+        el('button', { class: 'btn small', title: 'Make the loudest bit of the trimmed part just below the maximum', onclick: rpxLoudest }, '⇡ As loud as it can go')),
+      el('div', { class: 'rpx-group col' },
+        mk('Fade in', 0, 3000, 10, 'fadeInMs', v => `${(v / 1000).toFixed(2)} s`, 'Fades in from silence at the start (double-click for none)'),
+        mk('Fade out', 0, 3000, 10, 'fadeOutMs', v => `${(v / 1000).toFixed(2)} s`, 'Fades out to silence at the end (double-click for none)')),
+      el('div', { class: 'rpx-group col' },
+        el('button', { class: 'btn', title: 'Save the trimmed part as a .wav in your recordings folder', onclick: rpxSave }, '💾 Save as file'),
+        el('div', { class: 'rpx-row' },
+          el('button', { class: 'btn', title: 'Make the trimmed part a button on a soundboard', onclick: () => rpxToBoard(boardSel.value) }, '➕ Add to soundboard'), boardSel)),
+      status));
+  document.body.append(box);
+  rpx = { n, take, edit: { ...take.edit }, canvas, info, times, status, playBtn, box, drag: null, pos: null, version: take.version, saveTimer: 0, fillBoards };
+  const resize = () => {
+    const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+    drawRpx();
+  };
+  rpx.resize = resize;
+  window.addEventListener('resize', resize);
+  canvas.addEventListener('mousedown', rpxDown);
+  canvas.addEventListener('mousemove', rpxHover);
+  canvas.addEventListener('dblclick', () => { rpx.edit.start = 0; rpx.edit.end = rpx.take.seconds; rpxChanged(); });
+  rpxSliders.forEach(f => f());
+  rpxInfo();
+  requestAnimationFrame(resize);
+  rpxCheckWires();
+  rpxPoll();
+}
+let rpxSliders = [];
+
+function closeReplayEditor() {
+  if (!rpx) return;
+  window.removeEventListener('resize', rpx.resize);
+  if (rpx.saveTimer) { clearTimeout(rpx.saveTimer); rpxSendEdit(); }
+  rpx.box.remove();
+  rpx = null;
+}
+
+function rpxInfo() {
+  const t = rpx.take, ago = Math.max(0, (Date.now() - new Date(t.grabbedAt)) / 1000);
+  rpx.info.textContent = `· ${fmtSec(t.seconds)} grabbed ${ago < 60 ? Math.round(ago) + ' s' : Math.round(ago / 60) + ' min'} ago`;
+}
+
+function rpxCheckWires() {
+  const out = S.graph.links.filter(l => l.from === rpx.n.id);
+  rpx.status.textContent = out.length ? `Plays into: ${out.map(l => (nodeById(l.to) || {}).name).filter(Boolean).join(', ')}`
+    : '⚠ Nothing is wired to this node\'s right socket yet, so playing won\'t be heard. Wire it to your headphones or Discord.';
+  rpx.status.classList.toggle('warn', !out.length);
+}
+
+async function rpxGrab() {
+  try {
+    const t = await api(`/replay/${rpx.n.id}/grab`, 'POST');
+    rpx.take = t; rpx.edit = { ...t.edit }; rpx.version = t.version; rpx.pos = null;
+    rpxSliders.forEach(f => f()); rpxInfo(); drawRpx();
+    toast(`Grabbed the last ${fmtSec(t.seconds)}.`);
+  } catch (e) { toast((e.message || '').replace(/^"|"$/g, '')); }
+}
+
+/** Trimmed range, kept tidy (start before end, inside the take). */
+function rpxRange() {
+  const len = rpx.take.seconds, e = rpx.edit;
+  let a = Math.max(0, Math.min(e.start || 0, len)), b = e.end > 0 ? Math.min(e.end, len) : len;
+  if (b < a) [a, b] = [b, a];
+  return { a, b };
+}
+
+function rpxChanged() {
+  drawRpx();
+  // Tell SoundSocket soon, so the Play replay hotkey plays the same trim.
+  clearTimeout(rpx.saveTimer);
+  rpx.saveTimer = setTimeout(rpxSendEdit, 250);
+}
+
+function rpxEditBody() {
+  const { a, b } = rpxRange();
+  return { ...rpx.edit, start: a, end: b };
+}
+
+async function rpxSendEdit() {
+  if (!rpx) return;
+  rpx.saveTimer = 0;
+  try { await api(`/replay/${rpx.n.id}/edit`, 'POST', rpxEditBody()); } catch { }
+}
+
+async function rpxPlay() {
+  try {
+    const r = await api(`/replay/${rpx.n.id}/play`, 'POST', rpxEditBody());
+    toast(r.message);
+    rpxPoll();
+  } catch (e) { toast(e.message); }
+}
+
+async function rpxStop() {
+  try { await api(`/replay/${rpx.n.id}/stop`, 'POST'); } catch { }
+  if (rpx) { rpx.pos = null; drawRpx(); }
+}
+
+async function rpxLoudest() {
+  const { a, b } = rpxRange();
+  try {
+    const { peak } = await api(`/replay/${rpx.n.id}/peak?start=${a}&end=${b}`);
+    if (!(peak > 0.0001)) { toast('That part is silent.'); return; }
+    rpx.edit.gainDb = Math.max(-24, Math.min(24, Math.round(20 * Math.log10(0.89 / peak) * 2) / 2)); // about -1 dB below the top
+    rpxSliders.forEach(f => f()); rpxChanged();
+  } catch (e) { toast(e.message); }
+}
+
+async function rpxSave() {
+  try {
+    const r = await api(`/replay/${rpx.n.id}/save`, 'POST', rpxEditBody());
+    notify('Clip saved', r.message.replace(/^💾\s*/, ''), [{ label: 'OK' }, { label: 'Open folder', primary: true, onClick: () => api('/recordings/open', 'POST') }], 'ok');
+  } catch (e) { toast((e.message || '').replace(/^"|"$/g, '')); }
+}
+
+async function rpxToBoard(boardId) {
+  let file;
+  try { ({ file } = await api(`/replay/${rpx.n.id}/sound`, 'POST', rpxEditBody())); }
+  catch (e) { toast((e.message || '').replace(/^"|"$/g, '')); return; }
+  let b = nodeById(boardId);
+  if (!b || b.type !== 'soundboard') {
+    addNode2('soundboard', {});
+    b = S.graph.nodes[S.graph.nodes.length - 1];
+  }
+  const now = new Date();
+  (b.clips || (b.clips = [])).push({ id: uid(), name: `Replay ${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`, file, volumeDb: 0 });
+  save();
+  refreshNode(b.id);
+  rpx.fillBoards();
+  toast(`Added to "${b.name}". Rename it or give it a hotkey there.`);
+}
+
+async function rpxPoll() {
+  if (!rpx || rpx.polling) return;
+  rpx.polling = true;
+  try {
+    for (let i = 0; rpx && i < 6000; i++) {
+      const id = rpx.n.id;
+      const { position } = await api(`/replay/${id}/position`);
+      if (!rpx || rpx.n.id !== id) break;
+      rpx.pos = position;
+      rpx.playBtn.classList.toggle('playing', position != null);
+      drawRpx();
+      if (i % 20 === 0) { rpxInfo(); rpxCheckWires(); }
+      await new Promise(r => setTimeout(r, position != null ? 40 : 300));
+    }
+  } catch { }
+  if (rpx) rpx.polling = false;
+}
+
+const rpxX = s => s / rpx.take.seconds * rpx.canvas.clientWidth;
+const rpxT = x => Math.max(0, Math.min(rpx.take.seconds, x / rpx.canvas.clientWidth * rpx.take.seconds));
+
+function rpxHit(x) {
+  const { a, b } = rpxRange();
+  if (Math.abs(x - rpxX(a)) < 9) return 'start';
+  if (Math.abs(x - rpxX(b)) < 9) return 'end';
+  return null;
+}
+
+function rpxHover(e) {
+  if (!rpx || rpx.drag) return;
+  const x = e.clientX - rpx.canvas.getBoundingClientRect().left;
+  rpx.canvas.style.cursor = rpxHit(x) ? 'ew-resize' : 'crosshair';
+}
+
+function rpxDown(e) {
+  const r = rpx.canvas.getBoundingClientRect();
+  const x0 = e.clientX - r.left;
+  const hit = rpxHit(x0);
+  const t0 = rpxT(x0);
+  const move = ev => {
+    if (!rpx) return;
+    const t = rpxT(ev.clientX - r.left);
+    if (hit === 'start') rpx.edit.start = Math.min(t, rpxRange().b - 0.05);
+    else if (hit === 'end') rpx.edit.end = Math.max(t, rpxRange().a + 0.05);
+    else if (Math.abs(t - t0) > 0.02) { rpx.edit.start = Math.min(t0, t); rpx.edit.end = Math.max(t0, t); }
+    rpxChanged();
+  };
+  const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); if (rpx) rpx.drag = null; };
+  rpx.drag = hit || 'pick';
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+}
+
+function drawRpx() {
+  if (!rpx) return;
+  const c = rpx.canvas, ctx = c.getContext('2d'), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const peaks = rpx.take.peaks, len = rpx.take.seconds, mid = H / 2, amp = H * 0.42;
+  const { a, b } = rpxRange(), xa = rpxX(a), xb = rpxX(b);
+  const e = rpx.edit, gain = Math.pow(10, (e.gainDb || 0) / 20);
+
+  // time grid
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.font = '11px system-ui'; ctx.strokeStyle = 'rgba(255,255,255,.06)';
+  const step = [0.5, 1, 2, 5, 10, 15, 30, 60].find(s => W / (len / s) > 70) || 120;
+  for (let t = 0; t <= len; t += step) { const x = rpxX(t); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); ctx.fillText(fmtSec(t), x + 3, H - 8); }
+
+  // trimmed area
+  ctx.fillStyle = 'rgba(246,224,94,.06)'; ctx.fillRect(xa, 0, xb - xa, H);
+
+  // gain envelope (volume and fades) as a multiplier for each slice
+  const fin = (e.fadeInMs || 0) / 1000, fout = (e.fadeOutMs || 0) / 1000;
+  const env = t => {
+    if (t < a || t > b) return 1;
+    let g = gain;
+    if (fin > 0 && t - a < fin) g *= Math.sin((t - a) / fin * Math.PI / 2);
+    if (fout > 0 && b - t < fout) g *= Math.sin((b - t) / fout * Math.PI / 2);
+    return g;
+  };
+  const n = peaks.length;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n * len, x = i / n * W, w = Math.max(1, W / n);
+    const inside = t >= a && t <= b;
+    const p = Math.min(1, peaks[i] * (inside ? env(t) : 1));
+    const clip = inside && peaks[i] * env(t) > 1;
+    ctx.fillStyle = clip ? '#fc8181' : inside ? '#63b3ed' : 'rgba(99,179,237,.22)';
+    ctx.fillRect(x, mid - p * amp, w, Math.max(1, p * amp * 2));
+  }
+
+  // fade curves
+  ctx.strokeStyle = 'rgba(246,224,94,.8)'; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let x = xa; x <= xb; x += 2) { const g = Math.min(1.2, env(rpxT(x)) / Math.max(gain, 1e-6)); const y = mid - amp - 6 + (1 - g) * amp; x === xa ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+  if (fin > 0 || fout > 0) ctx.stroke();
+
+  // dim outside the trim, then handles
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, xa, H); ctx.fillRect(xb, 0, W - xb, H);
+  for (const x of [xa, xb]) {
+    ctx.fillStyle = '#f6e05e'; ctx.fillRect(x - 1.5, 0, 3, H);
+    ctx.beginPath(); ctx.moveTo(x - 7, 0); ctx.lineTo(x + 7, 0); ctx.lineTo(x, 10); ctx.closePath(); ctx.fill();
+  }
+
+  // playhead
+  if (rpx.pos != null) { const x = rpxX(rpx.pos); ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, 0, 2, H); }
+
+  rpx.times.textContent = `Start ${fmtSec(a)}   ·   End ${fmtSec(b)}   ·   Length ${fmtSec(b - a)}`;
+}
+
+document.addEventListener('keydown', e => {
+  if (!rpx) return;
+  if (e.key === 'Escape') { e.stopImmediatePropagation(); closeReplayEditor(); return; }
+  if (isTyping()) return;
+  if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); e.stopImmediatePropagation(); rpx.pos != null ? rpxStop() : rpxPlay(); }
+}, true);

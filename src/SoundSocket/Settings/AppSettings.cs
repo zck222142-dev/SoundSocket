@@ -119,7 +119,8 @@ public static class NodeTypes
     public static bool IsDecoration(string type) => type is Note or Group;
 
     /// <summary>Has a socket on the right (wires can start here).</summary>
-    public static bool HasOutput(string type) => IsSource(type) || IsEffect(type);
+    /// An Instant replay has one too: it plays back what you grabbed and trimmed.
+    public static bool HasOutput(string type) => IsSource(type) || IsEffect(type) || type == Replay;
 
     /// <summary>Has a socket on the left (wires can end here).</summary>
     public static bool HasInput(string type) => IsEffect(type) || IsSink(type);
@@ -493,6 +494,8 @@ public static class HotkeyActions
     public const string StopClips = "stopclips";    // target = soundboard node id
     public const string MuteAll = "muteall";        // silence every output
     public const string SaveReplay = "replay";      // target = an Instant replay node (or empty for all)
+    public const string PlayReplay = "playreplay";  // target = an Instant replay node: play the trimmed take out of its socket
+    public const string StopReplay = "stopreplay";  // target = an Instant replay node
 }
 
 /// <summary>Echo canceller pedal.</summary>
