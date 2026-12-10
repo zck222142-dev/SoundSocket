@@ -1112,7 +1112,7 @@ function renderFx(body, n) {
     } }, ...engines.map(([v, label, off]) => el('option', { value: v, selected: v === d.engine, disabled: off }, label)));
     const parts = [el('div', { class: 'field' }, el('label', {}, 'Engine'), pick, el('span'))];
     if (d.engine === 'nsnet2') parts.push(
-      el('div', { class: 'note' }, 'AI noise removal: it has learned what voices sound like, so it removes anything else, including keyboards, clicks, barking and fans. Uses a bit more of your processor than Basic. Adds about 20 ms of delay.'),
+      el('div', { class: 'note' }, 'AI noise removal: it has learned what voices sound like, so it removes anything else, including keyboards, clicks, barking and fans. Uses more of your processor than Basic. Adds about 30 ms of delay (fine for voice chat).'),
       el('div', { class: 'echo-live denoise-live', 'data-denoise': n.id }, 'Starting the AI…'),
       slider('Max cut', d, 'aiReductionDb', -80, -3, 1, fmtDb),
       el('div', { class: 'note' }, 'If your voice sounds thin or choppy, make Max cut smaller (closer to 0). Don\'t stack it with Discord\'s Krisp.'),
@@ -2797,7 +2797,7 @@ async function pollEchoMeters() {
       box.classList.toggle('warn', !!m.problem);
       box.textContent = m.problem ? m.problem
         : m.loading ? 'Loading the AI model… (Basic runs meanwhile)'
-        : m.running === 'nsnet2' ? `AI running · removing ${Math.max(0, -Math.round(m.reductionDb ?? 0))} dB right now`
+        : m.running === 'nsnet2' ? (m.reductionDb == null ? 'AI ready · waiting for sound' : `AI running · removing ${Math.max(0, -Math.round(m.reductionDb))} dB right now`)
         : 'Waiting for sound…';
     }
   } catch { }

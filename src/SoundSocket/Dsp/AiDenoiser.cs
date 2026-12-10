@@ -49,14 +49,14 @@ public static class AiModels
 
 /// <summary>
 /// Runs a 48 kHz mask model on live stereo audio. Both channels get the same gains (worked out from
-/// their mix), so the stereo picture stays put. Adds 20 ms of delay.
+/// their mix), so the stereo picture stays put. Adds 30 ms of delay (measured on the real build).
 /// </summary>
 public sealed class AiDenoiser
 {
     private const int N = 960, H = 480, NFft = 1024, Bins = NFft / 2 + 1;
 
     /// <summary>Delay this effect adds, in samples per channel.</summary>
-    public const int Latency = N;
+    public const int Latency = N + H;
 
     private readonly MaskNet _net;
     private readonly MaskNet.State _state;
@@ -85,7 +85,7 @@ public sealed class AiDenoiser
     public void SetMaxReduction(double db) => _floor = (float)Math.Pow(10, Math.Clamp(db, -80, 0) / 20);
 
     /// <summary>What it's doing right now: how much it turned the sound down on average (dB).</summary>
-    public double LastReductionDb { get; private set; }
+    public double? LastReductionDb { get; private set; }
 
     public void Process(Span<float> x)
     {
@@ -124,7 +124,7 @@ public sealed class AiDenoiser
         }
 
         // Digital silence: nothing to clean, and the model has nothing to learn from.
-        if (peak < 1e-14) { _silentFrames++; Array.Fill(_gain, 1f); }
+        if (peak < 1e-14) { _silentFrames++; Array.Fill(_gain, 1f); LastReductionDb = null; }
         else
         {
             _silentFrames = 0;
@@ -148,7 +148,7 @@ public sealed class AiDenoiser
             _re[k] *= g; _im[k] *= g;
             if (k > 0 && k < NFft / 2) { int m = NFft - k; _re[m] *= g; _im[m] *= g; }
         }
-        LastReductionDb = 20 * Math.Log10(Math.Max(sum / Bins, 1e-6));
+        if (_silentFrames == 0) LastReductionDb = 20 * Math.Log10(Math.Max(sum / Bins, 1e-6));
         Fft.Transform(_re, _im, true);
 
         for (int n = 0; n < N; n++)
