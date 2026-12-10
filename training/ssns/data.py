@@ -12,7 +12,7 @@ import torch
 SR = 48000
 SEG = 4 * SR  # 4-second examples
 # Bump when the way examples are mixed changes: check scores from before aren't comparable.
-DATA_VERSION = 2
+DATA_VERSION = 3  # 3: check examples made the same way on CPU and GPU
 
 
 class Clips:

@@ -78,13 +78,16 @@ def main():
 
     # A fixed set of examples the model never trains on, to see if it's really getting better.
     val_loader = torch.utils.data.DataLoader(Examples(args.data, "val", seed=99), batch_size=32)
-    vg = torch.Generator(device=dev)
+    # Mixed on the CPU with a fixed seed, so the check examples are exactly the same on a CPU
+    # runtime and on a GPU (each has its own random numbers) and scores can be compared.
+    vg = torch.Generator()
     vg.manual_seed(99)
     val = []
     vi = iter(val_loader)
     for _ in range(4):
         c, n = next(vi)
-        val.append(mix(c.to(dev), n.to(dev), vg))
+        noisy, target = mix(c, n, vg)
+        val.append((noisy.to(dev), target.to(dev)))
 
     if ck_path.exists():
         ck = torch.load(ck_path, map_location=dev)
