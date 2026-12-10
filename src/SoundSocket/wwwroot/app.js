@@ -1048,8 +1048,8 @@ function drawWires() {
       const p = svgEl('path', { d: own, 'data-link': l.id, class: cls });
       if (l.color) p.style.stroke = l.color;
       const hit = svgEl('path', { d: own, class: 'hit', 'data-link': l.id });
-      hit.addEventListener('mousedown', e => { e.stopPropagation(); select('link', l.id); openSide('link', l.id); });
-      hit.addEventListener('dblclick', e => { e.stopPropagation(); addBendPoint(l, e); });
+      hit.addEventListener('mousedown', e => { e.stopPropagation(); select('link', l.id); openLinkSoon(l.id); });
+      hit.addEventListener('dblclick', e => { e.stopPropagation(); clearTimeout(linkOpenTimer); addBendPoint(l, e); });
       svg.append(p, hit);
     }
     // When this wire is selected, its whole route is shown on top, through any buses.
@@ -1091,6 +1091,17 @@ function drawWires() {
     c.addEventListener('dblclick', e => { e.stopPropagation(); removeBendPoint(pt.id); });
     svg.append(c);
   }
+}
+
+/**
+ * Clicking a wire opens its settings. When those open in the middle of the screen they'd cover the
+ * wire and swallow a double-click, so wait a moment to see if it's a double-click (add a dot) first.
+ */
+let linkOpenTimer;
+function openLinkSoon(id) {
+  clearTimeout(linkOpenTimer);
+  if (!S.panelsInMiddle) return openSide('link', id);
+  linkOpenTimer = setTimeout(() => openSide('link', id), 300);
 }
 
 /** Where along a wire's corners a click landed: the index of the stretch nearest to it. */
