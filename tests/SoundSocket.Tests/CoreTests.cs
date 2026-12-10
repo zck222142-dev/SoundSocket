@@ -1541,6 +1541,8 @@ public class AiNoiseTests
         var p = new PedalProcessor(NodeTypes.Denoise);
         p.Update(new FxConfig { Denoise = new DenoiseConfig { Engine = NoiseEngines.Nsnet2 } });
         var x = new float[960];
+        p.Process(x); // settings are picked up at the start of a block
+        StringAssert.Contains(p.ReadMeter()!.ToString(), "running = basic"); // Basic while the model loads
         for (int i = 0; i < 1500 && p.ReadMeter()?.ToString()?.Contains("loading = True") == true; i++) { p.Process(x); Thread.Sleep(10); }
         p.Process(x);
         StringAssert.Contains(p.ReadMeter()!.ToString(), "running = nsnet2");
