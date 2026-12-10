@@ -1104,8 +1104,8 @@ function renderFx(body, n) {
     if (d.aiReductionDb === undefined) d.aiReductionDb = -60;
     const engines = [
       ['basic', 'Basic', false],
-      ['nsnet2', 'NSNet2 (AI, by Microsoft)', false],
-      ['socketai', 'Socket.AI (coming soon)', true],
+      ['nsnet2', 'NSNet2 (AI)', false],
+      ['socketai', 'Socket.AI (soon)', true],
     ];
     const pick = el('select', { title: 'Which noise remover this pedal uses', onchange: e => {
       d.engine = e.target.value; save(); refreshNode(n.id); renderSide();
