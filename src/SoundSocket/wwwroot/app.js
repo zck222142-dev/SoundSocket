@@ -49,6 +49,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 function applyView() {
   $('#world').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+  if (activeDrag && lastPointer) activeDrag(lastPointer);
   const c = $('#canvas');
   c.style.backgroundSize = `${22 * view.z}px ${22 * view.z}px`;
   c.style.backgroundPosition = `${view.x}px ${view.y}px`;
@@ -60,6 +61,18 @@ function toWorld(cx, cy) {
   const r = $('#canvas').getBoundingClientRect();
   return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z };
 }
+// While something is being dragged, zooming or panning keeps it under the mouse:
+// moves are measured on the board (not on the screen), and a view change re-runs the drag.
+let activeDrag = null, lastPointer = null;
+document.addEventListener('mousemove', e => { lastPointer = { clientX: e.clientX, clientY: e.clientY }; }, true);
+/** Starts a drag: returns how far (in board units) the mouse has moved since e. */
+function beginDrag(e, move) {
+  const w0 = toWorld(e.clientX, e.clientY);
+  activeDrag = move;
+  lastPointer = { clientX: e.clientX, clientY: e.clientY };
+  return ev => { const w = toWorld(ev.clientX, ev.clientY); return { x: w.x - w0.x, y: w.y - w0.y }; };
+}
+function endDrag() { activeDrag = null; }
 function zoomAt(cx, cy, factor) {
   const r = $('#canvas').getBoundingClientRect();
   const mx = cx - r.left, my = cy - r.top;
@@ -908,10 +921,11 @@ function paintAt(cx, cy) {
 function startDrag(e, n, div) {
   if (e.button !== 0 || e.target.closest('button')) return;
   e.preventDefault();
-  const sx = e.clientX, sy = e.clientY, ox = n.x, oy = n.y;
+  const ox = n.x, oy = n.y;
+  let delta;
   const move = ev => {
-    n.x = snap(Math.max(0, Math.round(ox + (ev.clientX - sx) / view.z)));
-    n.y = snap(Math.max(0, Math.round(oy + (ev.clientY - sy) / view.z)));
+    n.x = snap(Math.max(0, Math.round(ox + delta(ev).x)));
+    n.y = snap(Math.max(0, Math.round(oy + delta(ev).y)));
     div.style.left = n.x + 'px';
     div.style.top = n.y + 'px';
     drawWires();
@@ -919,8 +933,10 @@ function startDrag(e, n, div) {
   const up = () => {
     document.removeEventListener('mousemove', move);
     document.removeEventListener('mouseup', up);
+    endDrag();
     if (n.x !== ox || n.y !== oy) save();
   };
+  delta = beginDrag(e, move);
   document.addEventListener('mousemove', move);
   document.addEventListener('mouseup', up);
 }
@@ -1150,17 +1166,19 @@ function startPointDrag(e, pt) {
   e.stopPropagation();
   e.preventDefault();
   const sx = e.clientX, sy = e.clientY, ox = pt.x, oy = pt.y;
+  let delta;
   let moved = false;
   const move = ev => {
     if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) moved = true;
     if (!moved) return;
-    pt.x = gridSnap(ox + (ev.clientX - sx) / view.z);
-    pt.y = gridSnap(oy + (ev.clientY - sy) / view.z);
+    pt.x = gridSnap(ox + delta(ev).x);
+    pt.y = gridSnap(oy + delta(ev).y);
     drawWires();
   };
   const up = () => {
     document.removeEventListener('mousemove', move);
     document.removeEventListener('mouseup', up);
+    endDrag();
     if (!moved) return;
     // Dropped on another dot? Join them: that's how wires get bundled into a bus.
     const other = (S.graph.points || []).find(o => o !== pt && Math.hypot(o.x - pt.x, o.y - pt.y) < 12);
@@ -1171,6 +1189,7 @@ function startPointDrag(e, pt) {
     save();
     drawWires();
   };
+  delta = beginDrag(e, move);
   document.addEventListener('mousemove', move);
   document.addEventListener('mouseup', up);
 }
@@ -2118,11 +2137,12 @@ function startGroupDrag(e, g, div) {
   e.preventDefault();
   e.stopPropagation();
   select('node', g.id);
-  const sx = e.clientX, sy = e.clientY, gx = g.x, gy = g.y;
+  const gx = g.x, gy = g.y;
+  let delta;
   const inside = nodesInGroup(g).map(o => ({ o, x: o.x, y: o.y, div: document.querySelector(`.node[data-id="${o.id}"]`) }));
   const move = ev => {
-    const nx = snap(Math.max(0, Math.round(gx + (ev.clientX - sx) / view.z)));
-    const ny = snap(Math.max(0, Math.round(gy + (ev.clientY - sy) / view.z)));
+    const nx = snap(Math.max(0, Math.round(gx + delta(ev).x)));
+    const ny = snap(Math.max(0, Math.round(gy + delta(ev).y)));
     const dx = nx - gx, dy = ny - gy;
     g.x = nx; g.y = ny;
     div.style.left = g.x + 'px'; div.style.top = g.y + 'px';
@@ -2135,8 +2155,10 @@ function startGroupDrag(e, g, div) {
   const up = () => {
     document.removeEventListener('mousemove', move);
     document.removeEventListener('mouseup', up);
+    endDrag();
     if (g.x !== gx || g.y !== gy) save();
   };
+  delta = beginDrag(e, move);
   document.addEventListener('mousemove', move);
   document.addEventListener('mouseup', up);
 }
@@ -2145,17 +2167,20 @@ function startGroupResize(e, g, div) {
   if (e.button !== 0) return;
   e.preventDefault();
   e.stopPropagation();
-  const sx = e.clientX, sy = e.clientY, w0 = g.width || 440, h0 = g.height || 280;
+  const w0 = g.width || 440, h0 = g.height || 280;
+  let delta;
   const move = ev => {
-    g.width = Math.max(160, snap(Math.round(w0 + (ev.clientX - sx) / view.z)));
-    g.height = Math.max(80, snap(Math.round(h0 + (ev.clientY - sy) / view.z)));
+    g.width = Math.max(160, snap(Math.round(w0 + delta(ev).x)));
+    g.height = Math.max(80, snap(Math.round(h0 + delta(ev).y)));
     div.style.width = g.width + 'px'; div.style.height = g.height + 'px';
   };
   const up = () => {
     document.removeEventListener('mousemove', move);
     document.removeEventListener('mouseup', up);
+    endDrag();
     if (g.width !== w0 || g.height !== h0) save();
   };
+  delta = beginDrag(e, move);
   document.addEventListener('mousemove', move);
   document.addEventListener('mouseup', up);
 }
