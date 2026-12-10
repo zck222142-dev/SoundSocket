@@ -683,6 +683,11 @@ public sealed class PedalProcessor
     private readonly Compressor? _comp;
     private readonly Limiter? _limiter;
     private readonly NoiseSuppressor? _denoise;
+    // AI engine for the Noise suppression pedal (made once its model has loaded).
+    private AiDenoiser? _ai;
+    private string _engine = NoiseEngines.Basic;
+    private double _aiReductionDb = -60;
+    private string? _aiProblem;
     private readonly Ducker? _ducker;
     private readonly EchoCanceller? _echo;
     private readonly StereoTool? _stereo;
@@ -745,6 +750,13 @@ public sealed class PedalProcessor
         _comp?.Update(cfg.Compressor);
         _limiter?.Update(cfg.Limiter);
         _denoise?.Update(cfg.Denoise);
+        if (_denoise != null)
+        {
+            _engine = cfg.Denoise.Engine;
+            _aiReductionDb = cfg.Denoise.AiReductionDb;
+            if (!NoiseEngines.IsAi(_engine)) { _ai = null; _aiProblem = null; }
+            _ai?.SetMaxReduction(_aiReductionDb);
+        }
         _ducker?.Update(cfg.Ducker);
         _echo?.Update(cfg.Echo);
         _stereo?.Update(cfg.Stereo);
@@ -776,7 +788,26 @@ public sealed class PedalProcessor
         if (_comp != null) { var (i, g) = _comp.ReadMeter(); return new { inDb = i, grDb = g }; }
         if (_gate != null) { var (i, o, g) = _gate.ReadMeter(); return new { inDb = i, open = o, gainDb = g }; }
         if (_echo != null) { var (e, d, h) = _echo.ReadMeter(); return new { erleDb = e, delayMs = d, hearing = h }; }
+        if (_denoise != null)
+            return new
+            {
+                engine = _engine,
+                running = _ai != null ? _engine : NoiseEngines.Basic,
+                loading = NoiseEngines.IsAi(_engine) && _ai == null && _aiProblem == null,
+                problem = _aiProblem,
+                reductionDb = _ai?.LastReductionDb,
+            };
         return null;
+    }
+
+    /// <summary>Picks up the AI model once it has loaded (it loads in the background; Basic runs meanwhile).</summary>
+    private void StartAi()
+    {
+        var net = AiModels.Get(AiModels.Nsnet2File, out var problem);
+        if (problem != null) { _aiProblem = problem; return; }
+        if (net == null) return; // still loading
+        try { _ai = new AiDenoiser(net); _ai.SetMaxReduction(_aiReductionDb); }
+        catch (Exception e) { _aiProblem = e.Message; }
     }
 
     /// <summary>Ducker only: the trigger audio for the next block.</summary>
@@ -796,7 +827,11 @@ public sealed class PedalProcessor
         _eqAfter?.Process(x);
         _comp?.Process(x);
         _limiter?.Process(x);
-        _denoise?.Process(x);
+        if (_denoise != null)
+        {
+            if (NoiseEngines.IsAi(_engine) && _ai == null && _aiProblem == null) StartAi();
+            if (_ai != null) _ai.Process(x); else _denoise.Process(x);
+        }
         _ducker?.Process(x);
         _stereo?.Process(x);
         _delay?.Process(x);

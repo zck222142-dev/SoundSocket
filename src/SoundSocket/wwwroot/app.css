@@ -394,3 +394,5 @@ body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
 .rpx-slider .val { text-align: right; color: var(--text); }
 .rpx-status { flex: 1 1 220px; font-size: 12px; color: var(--muted); }
 .rpx-status.warn { color: #f6ad55; }
+
+.echo-live.warn { color: #f6ad55; border-color: rgba(246,173,85,.4); }

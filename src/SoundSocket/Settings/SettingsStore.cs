@@ -264,6 +264,13 @@ public sealed class SettingsStore
         }
         foreach (var l in s.Graph.Links)
             if (l.Color is { Length: > 32 }) l.Color = null;
+        foreach (var n in s.Graph.Nodes)
+        {
+            var d = n.Fx?.Denoise;
+            if (d == null) continue;
+            if (d.Engine is not (NoiseEngines.Basic or NoiseEngines.Nsnet2 or NoiseEngines.SocketAi)) d.Engine = NoiseEngines.Basic;
+            d.AiReductionDb = double.IsFinite(d.AiReductionDb) ? Math.Clamp(d.AiReductionDb, -80, -3) : -60;
+        }
         // A hotkey whose node, wire, scene or sound was deleted would still be registered with Windows,
         // which "eats" that key in every app while doing nothing. Drop it with the thing it was for.
         s.Hotkeys.RemoveAll(h => TargetGone(h.Action, h.Target, s));

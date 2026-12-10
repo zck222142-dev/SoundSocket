@@ -9,7 +9,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>SoundSocket</AssemblyName>
     <RootNamespace>SoundSocket</RootNamespace>
-    <Version>0.9.4</Version>
+    <Version>0.9.5</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- COM interop (Windows audio) needs these left on -->
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
@@ -33,6 +33,14 @@
   <ItemGroup Condition="Exists('$(VbCablePackage)')">
     <None Include="$(VbCablePackage)" Link="VBCable\vbcable.zip" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <!-- Microsoft's NSNet2 noise removal model (CC BY 4.0, see models/NSNet2-NOTICE.md), next to the app. -->
+  <ItemGroup>
+    <None Include="..\..\models\nsnet2-20ms-48k-baseline.onnx" Link="Models\nsnet2-20ms-48k-baseline.onnx"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="..\..\models\NSNet2-NOTICE.md" Link="Models\NSNet2-NOTICE.md"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <ItemGroup Condition="Exists('$(MicPluginDll)')">

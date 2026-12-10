@@ -1444,3 +1444,105 @@ public class LeftoverHotkeyTests
         CollectionAssert.AreEqual(new[] { "F1", "F3", "F5", "F8", "F9" }, keys);
     }
 }
+
+[TestClass]
+public class AiNoiseTests
+{
+    private static MaskNet Model() => MaskNet.Load(AiModels.ModelPath(AiModels.Nsnet2File));
+
+    [TestMethod]
+    public void Nsnet2LoadsWithTheRightShape()
+    {
+        var net = Model();
+        Assert.AreEqual(513, net.InputSize);
+        Assert.AreEqual(513, net.OutputSize);
+        Assert.IsTrue(net.Parameters is > 6_000_000 and < 6_500_000, $"{net.Parameters}");
+    }
+
+    [TestMethod]
+    public void OurPlayerMatchesMicrosoftsEngine()
+    {
+        // Reference numbers made by running the same input through Microsoft's ONNX Runtime.
+        var expected = new Dictionary<int, float[]>
+        {
+            [0] = [0.2970843f, 0.3092612f, 0.3363143f, 0.3160153f, 0.4956467f, 0.8847811f, 0.9935020f, 0.9934369f],
+            [5] = [0.3001652f, 0.4697948f, 0.2392178f, 0.1158579f, 0.1870312f, 0.2231923f, 0.2179208f, 0.1965582f],
+        };
+        int[] bins = [0, 1, 50, 100, 256, 400, 511, 512];
+        var net = Model();
+        var st = net.CreateState();
+        var feat = new float[513]; var gain = new float[513];
+        for (int t = 0; t < 6; t++)
+        {
+            for (int k = 0; k < 513; k++) feat[k] = (float)(-4 + 2 * Math.Sin(0.37 * k + 1.3 * t) + 0.5 * Math.Cos((0.051 * k * k) % 7));
+            net.Run(st, feat, gain);
+            if (expected.TryGetValue(t, out var want))
+                for (int i = 0; i < bins.Length; i++) Assert.AreEqual(want[i], gain[bins[i]], 2e-4f, $"frame {t} band {bins[i]}");
+        }
+        Assert.AreEqual(0.193365, gain.Average(), 2e-4);
+    }
+
+    private static float[] Stereo(Func<int, double> f, double seconds)
+    {
+        int n = (int)(seconds * 48000); var x = new float[n * 2];
+        for (int i = 0; i < n; i++) { float v = (float)f(i); x[2 * i] = v; x[2 * i + 1] = v; }
+        return x;
+    }
+    private static double Db(ReadOnlySpan<float> x) { double s = 0; foreach (var v in x) s += v * v; return 10 * Math.Log10(s / Math.Max(1, x.Length) + 1e-20); }
+
+    [TestMethod]
+    public void RemovesHissAndKeepsStereoTogether()
+    {
+        var rng = new Random(5);
+        var x = Stereo(_ => (rng.NextDouble() * 2 - 1) * 0.08, 3);
+        double before = Db(x.AsSpan(48000 * 2));
+        var d = new AiDenoiser(Model());
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < x.Length; i += 960) d.Process(x.AsSpan(i, Math.Min(960, x.Length - i)));
+        double msPerSecond = sw.Elapsed.TotalMilliseconds / 3;
+        Console.WriteLine($"NSNet2: {msPerSecond:0} ms of work per second of audio");
+        double after = Db(x.AsSpan(48000 * 2));
+        Assert.IsTrue(before - after > 20, $"only {before - after:0.0} dB removed");
+        Assert.IsTrue(x.All(float.IsFinite));
+        for (int i = 0; i < x.Length; i += 2) Assert.AreEqual(x[i], x[i + 1], 1e-5f); // same in both ears
+    }
+
+    [TestMethod]
+    public void SilenceStaysSilentAndMaxCutLimitsIt()
+    {
+        var d = new AiDenoiser(Model());
+        var z = new float[48000];
+        d.Process(z);
+        Assert.IsTrue(z.All(v => v == 0));
+
+        var rng = new Random(9);
+        var x = Stereo(_ => (rng.NextDouble() * 2 - 1) * 0.08, 2);
+        double before = Db(x.AsSpan(48000));
+        var gentle = new AiDenoiser(Model());
+        gentle.SetMaxReduction(-6);
+        for (int i = 0; i < x.Length; i += 960) gentle.Process(x.AsSpan(i, 960));
+        double cut = before - Db(x.AsSpan(48000));
+        Assert.IsTrue(cut is > 3 and < 7.5, $"cut {cut:0.0} dB with Max cut -6");
+    }
+
+    [TestMethod]
+    public void EngineSettingIsCleanedUp()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "d", Type = NodeTypes.Denoise, Fx = new FxConfig { Denoise = new DenoiseConfig { Engine = "magic", AiReductionDb = -500 } } });
+        var d = SettingsStore.Normalize(s).Graph.Nodes.First(n => n.Id == "d").Fx.Denoise;
+        Assert.AreEqual(NoiseEngines.Basic, d.Engine);
+        Assert.AreEqual(-80, d.AiReductionDb);
+    }
+
+    [TestMethod]
+    public void PedalFallsBackToBasicUntilTheModelIsReady()
+    {
+        var p = new PedalProcessor(NodeTypes.Denoise);
+        p.Update(new FxConfig { Denoise = new DenoiseConfig { Engine = NoiseEngines.Nsnet2 } });
+        var x = new float[960];
+        for (int i = 0; i < 1500 && p.ReadMeter()?.ToString()?.Contains("loading = True") == true; i++) { p.Process(x); Thread.Sleep(10); }
+        p.Process(x);
+        StringAssert.Contains(p.ReadMeter()!.ToString(), "running = nsnet2");
+    }
+}

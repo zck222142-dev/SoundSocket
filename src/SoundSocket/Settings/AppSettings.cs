@@ -306,6 +306,18 @@ public sealed class DenoiseConfig
     public double Amount { get; set; } = 1;
     /// <summary>The most it will turn noise down by.</summary>
     public double ReductionDb { get; set; } = -20;
+    /// <summary>Which noise remover: basic (classic), nsnet2 (Microsoft's AI) or socketai (ours, coming later).</summary>
+    public string Engine { get; set; } = NoiseEngines.Basic;
+    /// <summary>AI engines: the most they turn noise down by.</summary>
+    public double AiReductionDb { get; set; } = -60;
+}
+
+public static class NoiseEngines
+{
+    public const string Basic = "basic";
+    public const string Nsnet2 = "nsnet2";
+    public const string SocketAi = "socketai"; // not trained yet
+    public static bool IsAi(string? e) => e is Nsnet2;
 }
 
 public sealed class DuckerConfig

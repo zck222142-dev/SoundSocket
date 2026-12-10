@@ -306,7 +306,7 @@ function defaultFx() {
     compressor: { enabled: false, thresholdDb: -18, ratio: 3, attackMs: 10, releaseMs: 150, makeupDb: 0,
       expert: false, kneeDb: 0, detection: 'peak', sidechainLowCutHz: 0, lookaheadMs: 0, mix: 1, autoMakeup: false },
     limiter: { ceilingDb: -1, releaseMs: 80 },
-    denoise: { amount: 1, reductionDb: -20 },
+    denoise: { amount: 1, reductionDb: -20, engine: 'basic', aiReductionDb: -60 },
     ducker: { thresholdDb: -40, amountDb: -15, attackMs: 40, holdMs: 400, releaseMs: 700 },
     stereo: { mode: 'stereo', pan: 0, width: 1 },
     delay: { timeMs: 300, feedback: 0.35, mix: 0.35, delayOnly: false },
@@ -474,9 +474,16 @@ function pedalControls(n) {
     } else kids.push(eqMini(n));
   }
   if ((n.type === 'compressor' && f.compressor.expert) || (n.type === 'gate' && f.gate.expert)) kids.push(el('div', { class: 'xbadge' }, 'EXPERT'));
-  if (n.type === 'denoise') kids.push(
-    knob('Amount', n, f.denoise, 'amount', 0, 2, 0.05, fmtPct),
-    knob('Max cut', n, f.denoise, 'reductionDb', -40, -3, 1, fmtDb));
+  if (n.type === 'denoise') {
+    const d = f.denoise;
+    if (d.engine === 'nsnet2') kids.push(
+      el('div', { class: 'xbadge' }, 'AI · NSNet2'),
+      el('div', { class: 'echo-live denoise-live', 'data-denoise': n.id }, 'Starting the AI…'),
+      knob('Max cut', n, d, 'aiReductionDb', -80, -3, 1, fmtDb));
+    else kids.push(
+      knob('Amount', n, d, 'amount', 0, 2, 0.05, fmtPct),
+      knob('Max cut', n, d, 'reductionDb', -40, -3, 1, fmtDb));
+  }
   if (n.type === 'echocancel') kids.push(
     el('div', { class: 'echo-live', 'data-echo': n.id }, 'Wire your mic in on top, and your speakers\' sound into the pink socket.'),
     knob('Suppression', n, f.echo, 'suppression', 0, 1, 0.05, fmtPct));
@@ -1093,11 +1100,29 @@ function renderFx(body, n) {
 
   if (n.type === 'denoise') {
     const d = f.denoise;
-    body.append(section('Noise suppression', null, null,
+    d.engine = d.engine || 'basic';
+    if (d.aiReductionDb === undefined) d.aiReductionDb = -60;
+    const engines = [
+      ['basic', 'Basic', false],
+      ['nsnet2', 'NSNet2 (AI, by Microsoft)', false],
+      ['socketai', 'Socket.AI (coming soon)', true],
+    ];
+    const pick = el('select', { title: 'Which noise remover this pedal uses', onchange: e => {
+      d.engine = e.target.value; save(); refreshNode(n.id); renderSide();
+    } }, ...engines.map(([v, label, off]) => el('option', { value: v, selected: v === d.engine, disabled: off }, label)));
+    const parts = [el('div', { class: 'field' }, el('label', {}, 'Engine'), pick, el('span'))];
+    if (d.engine === 'nsnet2') parts.push(
+      el('div', { class: 'note' }, 'AI noise removal: it has learned what voices sound like, so it removes anything else, including keyboards, clicks, barking and fans. Uses a bit more of your processor than Basic. Adds about 20 ms of delay.'),
+      el('div', { class: 'echo-live denoise-live', 'data-denoise': n.id }, 'Starting the AI…'),
+      slider('Max cut', d, 'aiReductionDb', -80, -3, 1, fmtDb),
+      el('div', { class: 'note' }, 'If your voice sounds thin or choppy, make Max cut smaller (closer to 0). Don\'t stack it with Discord\'s Krisp.'),
+      el('div', { class: 'note small' }, 'NSNet2 is Microsoft\'s noise suppression model (DNS Challenge), used under CC BY 4.0. SoundSocket runs it with its own code.'));
+    else parts.push(
       el('div', { class: 'note' }, 'Learns what your steady background noise sounds like (fans, hiss, hum) and turns it down. Give it a second or two of quiet to learn. Put it before a gate or compressor. Adds about 5 ms of delay.'),
       slider('Amount', d, 'amount', 0, 2, 0.05, fmtPct),
       slider('Max cut', d, 'reductionDb', -40, -3, 1, fmtDb),
-      el('div', { class: 'note' }, 'If your voice sounds watery or robotic, lower Amount or make Max cut smaller (closer to 0).')));
+      el('div', { class: 'note' }, 'If your voice sounds watery or robotic, lower Amount or make Max cut smaller (closer to 0).'));
+    body.append(section('Noise suppression', null, null, ...parts));
   }
 
   if (n.type === 'ducker') {
@@ -2764,6 +2789,16 @@ async function pollEchoMeters() {
       box.textContent = !m.hearing ? 'Waiting for sound from the speakers…'
         : m.erleDb < 6 ? 'Learning your room…'
         : `Echo removed: ${Math.round(m.erleDb)} dB · delay ≈ ${Math.round(m.delayMs)} ms`;
+    }
+    for (const box of document.querySelectorAll('.denoise-live[data-denoise]')) {
+      const m = await api(`/pedal/${box.dataset.denoise}/meter`);
+      if (m.engine === undefined) continue;
+      box.classList.toggle('good', m.running === 'nsnet2');
+      box.classList.toggle('warn', !!m.problem);
+      box.textContent = m.problem ? m.problem
+        : m.loading ? 'Loading the AI model… (Basic runs meanwhile)'
+        : m.running === 'nsnet2' ? `AI running · removing ${Math.max(0, -Math.round(m.reductionDb ?? 0))} dB right now`
+        : 'Waiting for sound…';
     }
   } catch { }
   setTimeout(pollEchoMeters, 400);

@@ -128,6 +128,7 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path out/win-x64/VBCable/vbcable.zip)) { throw "VB-Cable package missing from the app folder" }
+          if (!(Test-Path out/win-x64/Models/nsnet2-20ms-48k-baseline.onnx)) { throw "NSNet2 model missing from the app folder" }
           Compress-Archive -Path out/win-x64/* -DestinationPath SoundSocket-win-x64.zip
 
       # The installer: the app's files go inside SoundSocket-Setup.exe.
