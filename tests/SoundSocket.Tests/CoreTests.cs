@@ -1548,3 +1548,65 @@ public class AiNoiseTests
         StringAssert.Contains(p.ReadMeter()!.ToString(), "running = nsnet2");
     }
 }
+
+[TestClass]
+public class Scrub3Tests
+{
+    [TestMethod]
+    public void RecordingCarriesOnWhenWiresChange()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"ss-rec-{Guid.NewGuid():n}");
+        var s = new AppSettings { RecordingsFolder = dir };
+        s.Graph.Nodes.Clear(); s.Graph.Links.Clear();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "sb", Type = NodeTypes.Soundboard, Name = "Board" });
+        s.Graph.Nodes.Add(new NodeConfig { Id = "rec", Type = NodeTypes.Recorder, Name = "Take" });
+        s.Graph.Links.Add(new LinkConfig { Id = "w1", From = "sb", To = "rec" });
+        s = SettingsStore.Normalize(s);
+        using var engine = new AudioEngine(new SoundSocket.Audio.NullBackend());
+        try
+        {
+            engine.Start(s);
+            engine.SetRecording(true);
+            Thread.Sleep(300);
+            // Change the wiring: a new gain pedal in between (the engine rebuilds).
+            var s2 = SettingsStore.Clone(s);
+            s2.Graph.Nodes.Add(new NodeConfig { Id = "g", Type = NodeTypes.Gain });
+            s2.Graph.Links.Clear();
+            s2.Graph.Links.Add(new LinkConfig { Id = "a", From = "sb", To = "g" });
+            s2.Graph.Links.Add(new LinkConfig { Id = "b", From = "g", To = "rec" });
+            engine.Apply(SettingsStore.Normalize(s2));
+            Thread.Sleep(300);
+            engine.SetRecording(false);
+            var files = Directory.GetFiles(dir, "*.wav");
+            Assert.AreEqual(1, files.Length, string.Join(", ", files.Select(Path.GetFileName)));
+            Assert.IsTrue(new FileInfo(files[0]).Length > 44 + 48000 * 4 * 0.4, "the file should hold both halves");
+        }
+        finally { engine.Stop(); try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [TestMethod]
+    public void RecorderDeletedMidRecordingStillFinishesItsFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"ss-rec2-{Guid.NewGuid():n}");
+        var s = new AppSettings { RecordingsFolder = dir };
+        s.Graph.Nodes.Clear(); s.Graph.Links.Clear();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "sb", Type = NodeTypes.Soundboard });
+        s.Graph.Nodes.Add(new NodeConfig { Id = "rec", Type = NodeTypes.Recorder, Name = "Gone" });
+        s.Graph.Links.Add(new LinkConfig { Id = "w1", From = "sb", To = "rec" });
+        s = SettingsStore.Normalize(s);
+        using var engine = new AudioEngine(new SoundSocket.Audio.NullBackend());
+        try
+        {
+            engine.Start(s);
+            engine.SetRecording(true);
+            Thread.Sleep(250);
+            var s2 = SettingsStore.Clone(s);
+            s2.Graph.Nodes.RemoveAll(n => n.Id == "rec"); s2.Graph.Links.Clear();
+            engine.Apply(SettingsStore.Normalize(s2));
+            var f = Directory.GetFiles(dir, "*.wav").Single();
+            using var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.None); // closed, so it can be opened alone
+            Assert.IsTrue(fs.Length > 44);
+        }
+        finally { engine.Stop(); try { Directory.Delete(dir, true); } catch { } }
+    }
+}

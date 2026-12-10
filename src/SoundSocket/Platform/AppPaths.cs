@@ -42,11 +42,27 @@ public static class Log
     public static void Warn(string msg) => Write("WARN", msg);
     public static void Error(string msg) => Write("ERROR", msg);
 
+    // Repeats (e.g. "can't open the headset" every second while it's unplugged) are written once a
+    // minute, so they can't push an important line like a crash out of the 2 MB log.
+    private static readonly Dictionary<string, (DateTime Last, int Skipped)> Recent = [];
+
     private static void Write(string level, string msg)
     {
-        var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {msg}";
+        var now = DateTime.Now;
+        var line = $"{now:yyyy-MM-dd HH:mm:ss} [{level}] {msg}";
         lock (Lock)
         {
+            if (level != "ERROR")
+            {
+                if (Recent.TryGetValue(msg, out var r) && now - r.Last < TimeSpan.FromMinutes(1))
+                {
+                    Recent[msg] = (r.Last, r.Skipped + 1);
+                    return;
+                }
+                if (r.Skipped > 0) line += $"  (and {r.Skipped} more times in the last minute)";
+                if (Recent.Count > 500) Recent.Clear();
+                Recent[msg] = (now, 0);
+            }
             try { Console.WriteLine(line); } catch { }
             try
             {

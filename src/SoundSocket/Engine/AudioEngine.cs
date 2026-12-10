@@ -314,6 +314,31 @@ internal sealed class ClockedStream : IAudioStream
         }
     }
 
+    /// <summary>An open recording, passed from an old recorder to its rebuilt one so the file carries on.</summary>
+    internal sealed record OpenRecording(WavWriter Wav, string Path, int Part);
+
+    /// <summary>Takes the open recording file away (without closing it). Null when not recording.</summary>
+    internal OpenRecording? Detach()
+    {
+        lock (_lock)
+        {
+            if (_wav == null || _path == null) return null;
+            var r = new OpenRecording(_wav, _path, _part);
+            _wav = null;
+            return r;
+        }
+    }
+
+    /// <summary>Carries on writing a recording that an earlier recorder started.</summary>
+    internal void Attach(OpenRecording r)
+    {
+        lock (_lock)
+        {
+            _wav?.Dispose();
+            _wav = r.Wav; _path = r.Path; _part = r.Part;
+        }
+    }
+
     private void Pump()
     {
         const int chunkFrames = 480; // 10 ms
@@ -387,14 +412,20 @@ public sealed class AudioEngine : IDisposable
     {
         lock (_lock)
         {
-            StopLocked();
+            StopLocked(handOver: true);
             BuildLocked(s);
         }
     }
 
     public void Stop()
     {
-        lock (_lock) StopLocked();
+        lock (_lock) { StopLocked(); CloseCarried(); }
+    }
+
+    private void CloseCarried()
+    {
+        foreach (var r in _carry.Values) try { r.Wav.Dispose(); } catch { }
+        _carry.Clear();
     }
 
     /// <summary>Applies new settings, rebuilding only if wires/devices changed.</summary>
@@ -404,7 +435,7 @@ public sealed class AudioEngine : IDisposable
         {
             if (!Running || Topology(s) != _topology)
             {
-                StopLocked();
+                StopLocked(handOver: true);
                 BuildLocked(s);
             }
             else
@@ -663,6 +694,7 @@ public sealed class AudioEngine : IDisposable
         _topology = Topology(s);
         Running = true;
         if (IsRecording) StartRecordingLocked();
+        CloseCarried(); // recorders that were deleted while recording: finish their files
         Log.Info($"Engine started: {_sources.Count} sources, {_effects.Count} pedals, {_sinks.Count} outputs, {_edges.Count} wires, {_nodeErrors.Count} problems.");
     }
 
@@ -711,6 +743,8 @@ public sealed class AudioEngine : IDisposable
 
     // Replay buffers outlive engine restarts, so a restart (or adding a pedal) doesn't lose the replay.
     private readonly Dictionary<string, ReplayBuffer> _replays = [];
+    // Recordings that are open while the engine rebuilds (wires changed): handed to the new recorders.
+    private readonly Dictionary<string, ClockedStream.OpenRecording> _carry = [];
 
     private ReplayBuffer ReplayFor(NodeConfig n)
     {
@@ -850,6 +884,12 @@ public sealed class AudioEngine : IDisposable
         foreach (var sink in _sinks)
         {
             if (sink.Node.Type != NodeTypes.Recorder || sink.Stream is not ClockedStream rec || rec.IsRecording) continue;
+            if (_carry.Remove(sink.Node.Id, out var open))
+            {
+                rec.Attach(open);
+                CurrentRecordings.Add(open.Path);
+                continue;
+            }
             try
             {
                 Directory.CreateDirectory(_recordingsDir);
@@ -875,11 +915,17 @@ public sealed class AudioEngine : IDisposable
     {
         foreach (var sink in _sinks)
             if (sink.Stream is ClockedStream rec) rec.StopRecording();
+        CloseCarried();
         CurrentRecordings.Clear();
     }
 
-    private void StopLocked()
+    private void StopLocked(bool handOver = false)
     {
+        // Rebuilding while recording: keep each recorder's file open so the recording isn't cut into pieces.
+        if (handOver && IsRecording)
+            foreach (var sk in _sinks)
+                if (sk.Node.Type == NodeTypes.Recorder && sk.Stream is ClockedStream cs && cs.Detach() is { } open)
+                    _carry[sk.Node.Id] = open;
         foreach (var s in _sources) { try { s.Stream?.Dispose(); } catch { } s.Stream = null; }
         foreach (var f in _effects) { try { f.Pump?.Dispose(); } catch { } f.Pump = null; }
         foreach (var s in _sinks) { try { s.Stream?.Dispose(); } catch { } s.Stream = null; }

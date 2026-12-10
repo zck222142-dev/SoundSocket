@@ -3106,20 +3106,20 @@ async function rpxToBoard(boardId) {
 
 async function rpxPoll() {
   if (!rpx || rpx.polling) return;
-  rpx.polling = true;
-  try {
-    for (let i = 0; rpx && i < 6000; i++) {
-      const id = rpx.n.id;
-      const { position } = await api(`/replay/${id}/position`);
-      if (!rpx || rpx.n.id !== id) break;
-      rpx.pos = position;
-      rpx.playBtn.classList.toggle('playing', position != null);
-      drawRpx();
-      if (i % 20 === 0) { rpxInfo(); rpxCheckWires(); }
-      await new Promise(r => setTimeout(r, position != null ? 40 : 300));
-    }
-  } catch { }
-  if (rpx) rpx.polling = false;
+  const me = rpx; // this editor; a reopened editor gets its own loop
+  me.polling = true;
+  for (let i = 0; rpx === me; i++) { // runs for as long as this editor is open
+    let position = null;
+    try { ({ position } = await api(`/replay/${me.n.id}/position`)); }
+    catch { await new Promise(r => setTimeout(r, 1000)); continue; } // SoundSocket busy or restarting: try again
+    if (rpx !== me) break;
+    me.pos = position;
+    me.playBtn.classList.toggle('playing', position != null);
+    drawRpx();
+    if (i % 20 === 0) { rpxInfo(); rpxCheckWires(); }
+    await new Promise(r => setTimeout(r, position != null ? 40 : 300));
+  }
+  me.polling = false;
 }
 
 const rpxX = s => s / rpx.take.seconds * rpx.canvas.clientWidth;
