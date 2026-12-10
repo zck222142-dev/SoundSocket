@@ -120,11 +120,13 @@ def mix(clean: torch.Tensor, noise: torch.Tensor, g: torch.Generator):
     voice_in = torch.where(echo, _fftconv(clean, rir), clean)
     target = torch.where(echo, _fftconv(clean, early), clean)
 
-    # Loudness: voice between -42 and -15 dB, noise 5 dB louder down to 25 dB quieter than the voice.
-    gain = 10 ** (u(-42, -15) / 20) / _rms(voice_in)[:, None]
+    # Loudness: voice between -48 and -8 dB (quiet laptop mics up to close, hot headset mics),
+    # noise 5 dB louder down to 25 dB quieter than the voice.
+    level_db = u(-48, -8)
+    gain = 10 ** (level_db / 20) / _rms(voice_in)[:, None]
     voice_in, target = voice_in * gain, target * gain
     snr = u(-5, 25)
-    noise = noise * (10 ** (u(-42, -15) / 20) / 10 ** (snr / 20)) / _rms(noise)[:, None]
+    noise = noise * (10 ** ((level_db - snr) / 20)) / _rms(noise)[:, None]
 
     # Some examples are only noise (so it learns to go fully quiet) or only voice (so it learns
     # to leave clean voice alone).
