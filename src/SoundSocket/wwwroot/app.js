@@ -264,6 +264,7 @@ let saveTimer;
 let savePending = false;
 let knownRevision = -1;
 function save() {
+  prunePoints();
   historyTouch();
   clearTimeout(saveTimer);
   savePending = true;
@@ -888,6 +889,14 @@ function paintAt(cx, cy) {
     if (n && (n.color || null) !== paint.color) { n.color = paint.color; refreshNode(n.id); return true; }
     return false;
   }
+  const many = target.getAttribute && target.getAttribute('data-links');
+  if (many) { // a bus: paint every wire in it
+    let changed = false;
+    for (const l of many.split(',').map(linkById).filter(Boolean))
+      if ((l.color || null) !== paint.color) { l.color = paint.color; changed = true; }
+    if (changed) drawWires();
+    return changed;
+  }
   const id = target.getAttribute && target.getAttribute('data-link');
   if (id) {
     const l = linkById(id);
@@ -927,21 +936,243 @@ function pathD(a, b) {
   return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
 }
 
+// Bend points: dots wires can be steered through. Wires that pass through the same two dots in a
+// row share that stretch, which is drawn once as a thick "bus" with the number of wires on it.
+const pointById = id => (S.graph.points || []).find(p => p.id === id);
+const segKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+const gridSnap = v => { const g = S.gridSize || 22; return Math.round(v / g) * g; };
+
+/** Forget dots no wire goes through (and wire entries pointing at dots that are gone). */
+function prunePoints() {
+  const g = S.graph;
+  g.points = g.points || [];
+  const ids = new Set(g.points.map(p => p.id));
+  for (const l of g.links) {
+    if (!l.via) continue;
+    l.via = l.via.filter((id, i, a) => ids.has(id) && id !== a[i - 1]);
+    if (!l.via.length) l.via = null;
+  }
+  const used = new Set(g.links.flatMap(l => l.via || []));
+  g.points = g.points.filter(p => used.has(p.id));
+}
+
+/** The corners a wire goes through: its two sockets and every dot in between. */
+function wireCorners(l) {
+  const a = nodeById(l.from), b = nodeById(l.to);
+  if (!a || !b) return null;
+  // "key" names each corner, so stretches between the same two corners can be found across wires.
+  const pts = [{ ...portPos(a, true, l.fromPort), port: true, key: `o:${a.id}:${l.fromPort || ''}` }];
+  for (const id of l.via || []) { const p = pointById(id); if (p) pts.push({ x: p.x, y: p.y, id, key: id }); }
+  pts.push({ ...portPos(b, false, l.toPort), port: true, key: `i:${b.id}:${l.toPort || ''}` });
+  return pts;
+}
+
+/** Path for one stretch of a wire. Dot→dot stretches are straight; ends at sockets curve out sideways. */
+function segD(pts, i) {
+  const a = pts[i], b = pts[i + 1];
+  if (a.port && b.port) return pathD(a, b);
+  if (!a.port && !b.port) return `M${a.x},${a.y} L${b.x},${b.y}`;
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  const unit = (x, y) => { const m = Math.hypot(x, y) || 1; return { x: x / m, y: y / m }; };
+  if (a.port) {
+    // From an output socket into a dot: leave sideways, arrive lined up with where the wire goes next.
+    const next = pts[i + 2];
+    const into = unit(b.x - a.x, b.y - a.y);
+    const on = next && !next.port ? unit(next.x - b.x, next.y - b.y) : into;
+    const t = unit(into.x + on.x, into.y + on.y); // halfway between arriving and leaving: no hooks
+    const k = Math.max(40, dist / 2.5);
+    return `M${a.x},${a.y} C${a.x + k},${a.y} ${b.x - t.x * dist / 3},${b.y - t.y * dist / 3} ${b.x},${b.y}`;
+  }
+  // From a dot into an input socket.
+  const prev = pts[i - 1];
+  const out = unit(b.x - a.x, b.y - a.y);
+  const came = prev && !prev.port ? unit(a.x - prev.x, a.y - prev.y) : out;
+  const t = unit(came.x + out.x, came.y + out.y);
+  const k = Math.max(40, dist / 2.5);
+  return `M${a.x},${a.y} C${a.x + t.x * dist / 3},${a.y + t.y * dist / 3} ${b.x - k},${b.y} ${b.x},${b.y}`;
+}
+
 function drawWires() {
   const svg = $('#wires');
   svg.innerHTML = '';
-  for (const l of S.graph.links) {
-    const a = nodeById(l.from), b = nodeById(l.to);
-    if (!a || !b) continue;
-    const d = pathD(portPos(a, true, l.fromPort), portPos(b, false, l.toPort));
+  const g = S.graph;
+  g.points = g.points || [];
+  // Which stretches are shared by two or more wires (= buses)? A stretch needs at least one dot:
+  // two wires straight from the same socket to the same socket can't exist.
+  const corners = new Map(), uses = new Map();
+  for (const l of g.links) {
+    const pts = wireCorners(l);
+    if (!pts) continue;
+    corners.set(l.id, pts);
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (pts[i].port && pts[i + 1].port) continue;
+      const k = segKey(pts[i].key, pts[i + 1].key);
+      if (!uses.has(k)) uses.set(k, { a: pts[i], b: pts[i + 1], d: segD(pts, i), links: [] });
+      if (!uses.get(k).links.includes(l.id)) uses.get(k).links.push(l.id);
+    }
+  }
+  const isBus = k => uses.has(k) && uses.get(k).links.length > 1;
+  const overlays = [], badges = [];
+
+  for (const l of g.links) {
+    const pts = corners.get(l.id);
+    if (!pts) continue;
+    const a = nodeById(l.from);
     // flip/flop: the output that isn't playing is drawn faded
     const idle = isFlipFlop(a) && ((l.fromPort === 'out2') === a.fx.switch.on);
-    const p = svgEl('path', { d, 'data-link': l.id, class: `${l.toPort === 'side' ? 'side' : ''} ${l.muted ? 'muted' : ''} ${idle ? 'idle' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}` });
-    if (l.color) p.style.stroke = l.color;
-    const hit = svgEl('path', { d, class: 'hit', 'data-link': l.id });
-    hit.addEventListener('mousedown', e => { e.stopPropagation(); select('link', l.id); openSide('link', l.id); });
-    svg.append(p, hit);
+    const cls = `${l.toPort === 'side' ? 'side' : ''} ${l.muted ? 'muted' : ''} ${idle ? 'idle' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}`;
+    let own = '', full = '', shared = false;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d = segD(pts, i);
+      full += d + ' ';
+      if (isBus(segKey(pts[i].key, pts[i + 1].key))) shared = true;
+      else own += d + ' ';
+    }
+    if (own) {
+      const p = svgEl('path', { d: own, 'data-link': l.id, class: cls });
+      if (l.color) p.style.stroke = l.color;
+      const hit = svgEl('path', { d: own, class: 'hit', 'data-link': l.id });
+      hit.addEventListener('mousedown', e => { e.stopPropagation(); select('link', l.id); openSide('link', l.id); });
+      hit.addEventListener('dblclick', e => { e.stopPropagation(); addBendPoint(l, e); });
+      svg.append(p, hit);
+    }
+    // When this wire is selected, its whole route is shown on top, through any buses.
+    if (shared) overlays.push(svgEl('path', { d: full, 'data-link': l.id, class: 'full ' + cls }));
   }
+
+  // Buses: one thick line per shared stretch, with how many wires run inside it.
+  for (const [k, u] of uses) {
+    if (u.links.length < 2) continue;
+    const d = u.d;
+    const colors = new Set(u.links.map(id => (linkById(id) || {}).color || null));
+    const p = svgEl('path', { d, class: 'bus', 'data-bus': k, 'data-links': u.links.join(',') });
+    if (colors.size === 1 && [...colors][0]) p.style.stroke = [...colors][0];
+    const hit = svgEl('path', { d, class: 'hit', 'data-bus': k, 'data-links': u.links.join(',') });
+    hit.addEventListener('mousedown', e => e.stopPropagation());
+    hit.addEventListener('dblclick', e => { e.stopPropagation(); addBusPoint(u.a.key, u.b.key, e); });
+    const names = u.links.map(id => { const l = linkById(id); return `${(nodeById(l.from) || {}).name} → ${(nodeById(l.to) || {}).name}`; });
+    hit.append(svgEl('title', {}));
+    hit.lastChild.textContent = `Bus: ${u.links.length} wires\n${names.join('\n')}\nDouble-click to add a dot to all of them.`;
+    svg.append(p, hit);
+    const m = p.getPointAtLength(p.getTotalLength() / 2); // badge in the middle of the stretch
+    const badge = svgEl('g', { class: 'bus-count', transform: `translate(${m.x},${m.y})` });
+    badge.append(svgEl('circle', { r: 8 }), svgEl('text', { 'text-anchor': 'middle', dy: '3.5' }));
+    badge.lastChild.textContent = u.links.length;
+    badges.push(badge);
+  }
+
+  svg.append(...overlays, ...badges);
+
+  // The dots themselves, on top.
+  const count = new Map();
+  for (const l of g.links) for (const id of new Set(l.via || [])) count.set(id, (count.get(id) || 0) + 1);
+  for (const pt of g.points) {
+    if (!count.get(pt.id)) continue;
+    const c = svgEl('circle', { cx: pt.x, cy: pt.y, r: count.get(pt.id) > 1 ? 6 : 5, class: 'bend' + (count.get(pt.id) > 1 ? ' shared' : '') });
+    c.append(svgEl('title', {}));
+    c.lastChild.textContent = 'Drag to move. Drop it on another dot to bundle the wires. Double-click to remove.';
+    c.addEventListener('mousedown', e => startPointDrag(e, pt));
+    c.addEventListener('dblclick', e => { e.stopPropagation(); removeBendPoint(pt.id); });
+    svg.append(c);
+  }
+}
+
+/** Where along a wire's corners a click landed: the index of the stretch nearest to it. */
+function nearestStretch(pts, w) {
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy || 1;
+    const t = clamp(((w.x - a.x) * dx + (w.y - a.y) * dy) / len, 0, 1);
+    const d = Math.hypot(a.x + t * dx - w.x, a.y + t * dy - w.y);
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+
+function newPoint(e) {
+  const w = toWorld(e.clientX, e.clientY);
+  const p = { id: uid(), x: gridSnap(w.x), y: gridSnap(w.y) };
+  S.graph.points = S.graph.points || [];
+  S.graph.points.push(p);
+  return p;
+}
+
+/** Double-click on a wire: put a dot there that can be dragged to steer it. */
+function addBendPoint(l, e) {
+  const pts = wireCorners(l);
+  if (!pts) return;
+  const i = nearestStretch(pts, toWorld(e.clientX, e.clientY));
+  const p = newPoint(e);
+  l.via = l.via || [];
+  l.via.splice(i, 0, p.id);
+  save();
+  drawWires();
+}
+
+/** Double-click on a bus: one new dot shared by every wire in it. */
+function addBusPoint(aKey, bKey, e) {
+  const p = newPoint(e);
+  for (const l of S.graph.links) {
+    const pts = wireCorners(l);
+    if (!pts) continue;
+    for (let i = 0; i < pts.length - 1; i++)
+      if ((pts[i].key === aKey && pts[i + 1].key === bKey) || (pts[i].key === bKey && pts[i + 1].key === aKey)) {
+        l.via = l.via || [];
+        l.via.splice(i, 0, p.id); // corner i+1 is via[i]
+        break;
+      }
+  }
+  save();
+  drawWires();
+}
+
+function removeBendPoint(id) {
+  for (const l of S.graph.links) if (l.via) l.via = l.via.filter(v => v !== id);
+  save();
+  drawWires();
+}
+
+/** Every wire through dot "from" now goes through dot "to" instead. */
+function mergePoints(fromId, toId) {
+  for (const l of S.graph.links) {
+    if (!l.via || !l.via.includes(fromId)) continue;
+    let v = l.via.map(id => (id === fromId ? toId : id));
+    // If the wire now passes the same dot twice, cut out the loop in between.
+    const first = v.indexOf(toId), last = v.lastIndexOf(toId);
+    if (first !== last) v = [...v.slice(0, first + 1), ...v.slice(last + 1)];
+    l.via = v;
+  }
+}
+
+function startPointDrag(e, pt) {
+  if (e.button !== 0) return;
+  e.stopPropagation();
+  e.preventDefault();
+  const sx = e.clientX, sy = e.clientY, ox = pt.x, oy = pt.y;
+  let moved = false;
+  const move = ev => {
+    if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) moved = true;
+    if (!moved) return;
+    pt.x = gridSnap(ox + (ev.clientX - sx) / view.z);
+    pt.y = gridSnap(oy + (ev.clientY - sy) / view.z);
+    drawWires();
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', move);
+    document.removeEventListener('mouseup', up);
+    if (!moved) return;
+    // Dropped on another dot? Join them: that's how wires get bundled into a bus.
+    const other = (S.graph.points || []).find(o => o !== pt && Math.hypot(o.x - pt.x, o.y - pt.y) < 12);
+    if (other) {
+      mergePoints(pt.id, other.id);
+      toast('Joined! Wires running between the same two points share one thick bus.');
+    }
+    save();
+    drawWires();
+  };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
 }
 
 function startWire(e, n, fromPort = null) {
@@ -1288,6 +1519,9 @@ function renderLink(body, l) {
   body.append(slider('Volume', l, 'gainDb', -60, 12, 0.5, fmtDb));
   body.append(check('Muted', l, 'muted', drawWires));
   body.append(el('div', { class: 'note' }, 'Tip: in Settings → Hotkeys you can add a key that mutes/unmutes this wire.'));
+  body.append(el('div', { class: 'note' }, 'Tidy wires: double-click a wire to add a dot, then drag it. Drop a dot onto another wire\'s dot to bundle them: wires running between the same two points share one thick bus (double-click a bus to add a dot to all its wires). Double-click a dot to remove it.'));
+  if (l.via && l.via.length)
+    body.append(el('button', { class: 'btn', onclick: () => { l.via = null; save(); drawWires(); renderSide(); } }, `Straighten (remove ${l.via.length} dot${l.via.length > 1 ? 's' : ''}, leave any bus)`));
   body.append(el('button', { class: 'btn danger', onclick: () => removeLink(l.id) }, 'Delete wire'));
 }
 

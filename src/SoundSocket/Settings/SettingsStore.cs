@@ -274,6 +274,21 @@ public sealed class SettingsStore
         // A hotkey whose node, wire, scene or sound was deleted would still be registered with Windows,
         // which "eats" that key in every app while doing nothing. Drop it with the thing it was for.
         s.Hotkeys.RemoveAll(h => TargetGone(h.Action, h.Target, s));
+        // Bend points: drop broken ones, keep each wire's list pointing at points that exist,
+        // and forget points no wire uses any more.
+        s.Graph.Points ??= [];
+        var pointIds = new HashSet<string>();
+        s.Graph.Points.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Id) || !pointIds.Add(p.Id)
+                                      || !double.IsFinite(p.X) || !double.IsFinite(p.Y));
+        foreach (var l in s.Graph.Links)
+        {
+            if (l.Via == null) continue;
+            l.Via.RemoveAll(id => id == null || !pointIds.Contains(id));
+            for (int i = l.Via.Count - 1; i > 0; i--) if (l.Via[i] == l.Via[i - 1]) l.Via.RemoveAt(i);
+            if (l.Via.Count == 0) l.Via = null;
+        }
+        var usedPoints = s.Graph.Links.Where(l => l.Via != null).SelectMany(l => l.Via!).ToHashSet();
+        s.Graph.Points.RemoveAll(p => !usedPoints.Contains(p.Id));
         return s;
     }
 

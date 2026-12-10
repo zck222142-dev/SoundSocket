@@ -55,6 +55,8 @@ public sealed class GraphConfig
 {
     public List<NodeConfig> Nodes { get; set; } = [];
     public List<LinkConfig> Links { get; set; } = [];
+    /// <summary>Bend points wires can pass through. Wires sharing two points in a row are drawn as one bus.</summary>
+    public List<BendPoint> Points { get; set; } = [];
 
     public static GraphConfig CreateDefault() => new()
     {
@@ -168,6 +170,16 @@ public sealed class LinkConfig
     public string? ToPort { get; set; }
     /// <summary>Which socket on the sending node: null = the normal output, "out2" = a flip/flop Switch's second output.</summary>
     public string? FromPort { get; set; }
+    /// <summary>Bend point ids the wire passes through, in order (only changes how it's drawn).</summary>
+    public List<string>? Via { get; set; }
+}
+
+/// <summary>A dot on the canvas that wires can be steered through. Purely visual.</summary>
+public sealed class BendPoint
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("n")[..8];
+    public double X { get; set; }
+    public double Y { get; set; }
 }
 
 public static class Ports

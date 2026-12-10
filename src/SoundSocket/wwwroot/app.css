@@ -75,6 +75,15 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .wires path.side { stroke: #d5739f; }
 .wires path.muted { stroke-dasharray: 6 6; opacity: .5; }
 .wires path.selected { stroke: var(--accent); stroke-width: 4; }
+.wires path.full { display: none; pointer-events: none; }
+.wires path.full.selected { display: inline; }
+.wires path.bus { stroke: #7d8ca3; stroke-width: 8; stroke-linecap: round; opacity: .85; }
+.wires .bus-count { pointer-events: none; }
+.wires .bus-count circle { fill: var(--panel); stroke: #7d8ca3; stroke-width: 1.5; }
+.wires .bus-count text { fill: var(--text, #e6e9ef); font: 600 10px system-ui, sans-serif; }
+.wires circle.bend { pointer-events: all; fill: var(--panel); stroke: #9aa8bd; stroke-width: 2; cursor: move; }
+.wires circle.bend:hover { stroke: var(--accent); fill: var(--accent); }
+.wires circle.bend.shared { stroke: #c7d2e3; stroke-width: 2.5; }
 .wires path.temp { stroke: var(--accent); stroke-dasharray: 4 4; pointer-events: none; }
 .zoom-ctl { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 4px; background: var(--panel);
   border: 1px solid var(--line); border-radius: 8px; padding: 4px; z-index: 5; cursor: default; }

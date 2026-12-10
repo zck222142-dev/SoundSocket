@@ -186,6 +186,32 @@ public class PedalTests
     }
 
     [TestMethod]
+    public void BendPointsAreTidied()
+    {
+        var s = new AppSettings();
+        s.Graph.Points.Add(new BendPoint { Id = "p1", X = 100, Y = 100 });
+        s.Graph.Points.Add(new BendPoint { Id = "p1", X = 5, Y = 5 });      // duplicate id
+        s.Graph.Points.Add(new BendPoint { Id = "p2", X = 200, Y = 100 });
+        s.Graph.Points.Add(new BendPoint { Id = "lonely", X = 0, Y = 0 });  // no wire uses it
+        s.Graph.Links.Add(new LinkConfig { From = "mic", To = "speakers", Via = ["p1", "p1", "gone", "p2"] });
+        SettingsStore.Normalize(s);
+        CollectionAssert.AreEqual(new[] { "p1", "p2" }, s.Graph.Links[0].Via);
+        CollectionAssert.AreEquivalent(new[] { "p1", "p2" }, s.Graph.Points.Select(p => p.Id).ToList());
+        Assert.AreEqual(100, s.Graph.Points.First(p => p.Id == "p1").X);
+    }
+
+    [TestMethod]
+    public void BendPointsDontRestartTheEngine()
+    {
+        var s = new AppSettings();
+        s.Graph.Links.Add(new LinkConfig { Id = "w", From = "mic", To = "speakers" });
+        var before = AudioEngine.Topology(s);
+        s.Graph.Points.Add(new BendPoint { Id = "p1", X = 50, Y = 60 });
+        s.Graph.Links[0].Via = ["p1"];
+        Assert.AreEqual(before, AudioEngine.Topology(s));
+    }
+
+    [TestMethod]
     public void MixingPedalTakesTwoInputs()
     {
         var s = new AppSettings();
