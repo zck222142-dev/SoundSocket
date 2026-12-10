@@ -1214,13 +1214,16 @@ function startWire(e, n, fromPort = null) {
 // ---------- Side panel ----------
 
 function openSide(kind, id) { side = { kind, id }; renderSide(); }
-function closeSide() { side = null; $('#side').classList.add('hidden'); }
+function closeSide() { side = null; $('#side').classList.add('hidden'); $('#side-backdrop').classList.add('hidden'); }
 
 function renderSide() {
   if (!side) return closeSide();
   const body = $('#side-body');
   body.innerHTML = '';
   $('#side').classList.remove('hidden');
+  // "In the middle" setting: the panel becomes a window over a dimmed board.
+  $('#side').classList.toggle('popup', !!S.panelsInMiddle);
+  $('#side-backdrop').classList.toggle('hidden', !S.panelsInMiddle);
   if (side.kind === 'fx') {
     const n = nodeById(side.id);
     if (!n) return closeSide();
@@ -1563,7 +1566,8 @@ function normCombo(s) {
 
 function renderSettings(body) {
   body.append(section('Canvas', null, null,
-    check('Snap pedals to the grid when dragging', S, 'snapToGrid')));
+    check('Snap pedals to the grid when dragging', S, 'snapToGrid'),
+    check('Open Edit and Settings in the middle of the screen (instead of on the right)', S, 'panelsInMiddle', renderSide)));
 
   body.append(midiSection());
   if (!midiInfo) refreshMidi(true);
@@ -3083,6 +3087,7 @@ async function init() {
   $('#btn-settings').onclick = () => side && side.kind === 'settings' ? closeSide() : openSide('settings');
   $('#btn-update').onclick = applyUpdate;
   $('#side-close').onclick = closeSide;
+  $('#side-backdrop').onclick = closeSide;
   $('#side-body').addEventListener('change', () => { if (side && side.kind === 'fx') refreshNode(side.id); });
   setupCanvas();
 
@@ -3094,6 +3099,7 @@ async function init() {
       if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return; }
     }
     if (e.key === 'Escape' && paint.on) { setPaint(false); return; }
+    if (e.key === 'Escape' && side && S.panelsInMiddle) { closeSide(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel) {
       e.preventDefault();
       if (sel.kind === 'node') removeNode(sel.id); else removeLink(sel.id);

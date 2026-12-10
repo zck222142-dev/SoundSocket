@@ -46,6 +46,9 @@ public sealed class AppSettings
     /// <summary>Tray menu / hotkey: silence every output at once.</summary>
     public bool MuteAll { get; set; }
 
+    /// <summary>Open the edit/settings panel as a window in the middle of the screen instead of on the right.</summary>
+    public bool PanelsInMiddle { get; set; }
+
     /// <summary>Snap nodes to the canvas grid when dragging.</summary>
     public bool SnapToGrid { get; set; }
     public int GridSize { get; set; } = 22;
