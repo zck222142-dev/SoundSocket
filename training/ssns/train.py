@@ -13,7 +13,7 @@ from pathlib import Path
 
 import torch
 
-from data import Examples, mix
+from data import DATA_VERSION, Examples, mix
 from features import features, stft
 from model import SSNS, export_onnx
 
@@ -94,7 +94,12 @@ def main():
         if ck.get("scaler") and scaler.is_enabled():
             scaler.load_state_dict(ck["scaler"])
         step, best = ck["step"], ck["best"]
-        print(f"Carrying on from step {step} (best check score so far {best:.4f})")
+        if ck.get("data_version", 1) != DATA_VERSION:
+            # The examples are mixed differently now, so old check scores can't be compared.
+            best = float("inf")
+            print(f"Carrying on from step {step}. The training examples changed, so 'best' starts over.")
+        else:
+            print(f"Carrying on from step {step} (best check score so far {best:.4f})")
     else:
         print(f"New model: {model.parameters_count() / 1e6:.2f}M numbers. Measuring the data first...")
         measure_stats(model, [next(batches) for _ in range(20)], dev, g)
@@ -102,7 +107,8 @@ def main():
     def save():
         tmp = out / "checkpoint.tmp"
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "scaler": scaler.state_dict(),
-                    "step": step, "best": best, "hidden": args.hidden}, tmp)
+                    "step": step, "best": best, "hidden": args.hidden,
+                    "data_version": DATA_VERSION}, tmp)
         tmp.replace(ck_path)
 
     @torch.no_grad()
