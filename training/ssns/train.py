@@ -90,7 +90,9 @@ def main():
         ck = torch.load(ck_path, map_location=dev)
         model.load_state_dict(ck["model"])
         opt.load_state_dict(ck["opt"])
-        scaler.load_state_dict(ck["scaler"])
+        # A CPU session saves no fp16 scaler settings; then the GPU just starts that part fresh.
+        if ck.get("scaler") and scaler.is_enabled():
+            scaler.load_state_dict(ck["scaler"])
         step, best = ck["step"], ck["best"]
         print(f"Carrying on from step {step} (best check score so far {best:.4f})")
     else:
