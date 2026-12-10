@@ -264,6 +264,25 @@ public sealed class SettingsStore
         }
         foreach (var l in s.Graph.Links)
             if (l.Color is { Length: > 32 }) l.Color = null;
+        // A hotkey whose node, wire, scene or sound was deleted would still be registered with Windows,
+        // which "eats" that key in every app while doing nothing. Drop it with the thing it was for.
+        s.Hotkeys.RemoveAll(h => TargetGone(h.Action, h.Target, s));
         return s;
+    }
+
+    /// <summary>True when an action names a target (node, wire, scene, sound) that no longer exists.</summary>
+    public static bool TargetGone(string? action, string? target, AppSettings s)
+    {
+        if (string.IsNullOrEmpty(target)) return false; // not picked yet, or an action that needs none
+        bool Node(string id) => s.Graph.Nodes.Any(n => n.Id == id);
+        return action switch
+        {
+            HotkeyActions.ToggleLink => !s.Graph.Links.Any(l => l.Id == target),
+            HotkeyActions.Scene => !s.Scenes.Any(sc => sc.Id == target),
+            HotkeyActions.Clip => target.Split('/') is not [var board, var clip]
+                || !s.Graph.Nodes.Any(n => n.Id == board && (n.Clips?.Any(c => c.Id == clip) ?? false)),
+            HotkeyActions.Restart or HotkeyActions.Record or HotkeyActions.MuteAll => false,
+            _ => !Node(target),
+        };
     }
 }

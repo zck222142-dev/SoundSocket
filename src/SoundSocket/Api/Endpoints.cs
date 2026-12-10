@@ -157,6 +157,12 @@ public static class Endpoints
             catch (Exception e) { return Results.BadRequest(e.Message); }
         });
 
+        api.MapPost("/system/open-log", () =>
+        {
+            BrowserLauncher.OpenFolder(Path.GetDirectoryName(Log.FilePath)!);
+            return Results.Json(new { ok = true });
+        });
+
         api.MapPost("/recordings/open", () =>
         {
             var s = state.Settings;

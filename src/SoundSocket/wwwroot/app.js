@@ -758,8 +758,11 @@ function addNode2(type, extra, at) {
 }
 
 function removeNode(id) {
+  const goneLinks = new Set(S.graph.links.filter(l => l.from === id || l.to === id).map(l => l.id));
   S.graph.nodes = S.graph.nodes.filter(n => n.id !== id);
-  S.graph.links = S.graph.links.filter(l => l.from !== id && l.to !== id);
+  S.graph.links = S.graph.links.filter(l => !goneLinks.has(l.id));
+  // Its hotkeys go too: a leftover one would keep that key "eaten" in every app (Undo brings them back).
+  S.hotkeys = S.hotkeys.filter(h => !(h.target === id || (h.target || '').startsWith(id + '/') || (h.action === 'link' && goneLinks.has(h.target))));
   if (side && side.id === id) closeSide();
   sel = null;
   save();
@@ -768,6 +771,7 @@ function removeNode(id) {
 
 function removeLink(id) {
   S.graph.links = S.graph.links.filter(l => l.id !== id);
+  S.hotkeys = S.hotkeys.filter(h => !(h.action === 'link' && h.target === id));
   if (side && side.id === id) closeSide();
   sel = null;
   save();
@@ -1428,6 +1432,8 @@ function renderSettings(body) {
     el('div', { class: 'note' }, ST ? `Audio system: ${ST.platform}` : ''),
     P ? el('div', { class: 'note' }, `Settings: ${P.settings}`) : null,
     P ? el('div', { class: 'note' }, `Log: ${P.log}`) : null,
+    el('button', { class: 'btn small', title: 'Opens the folder with soundsocket.log, handy when something goes wrong',
+      onclick: () => api('/system/open-log', 'POST') }, 'Open log folder'),
     el('button', { class: 'btn small danger', onclick: async () => {
       if (!confirm('Quit SoundSocket? All audio routing stops.')) return;
       await api('/quit', 'POST');
@@ -2862,6 +2868,15 @@ async function init() {
 
   setInterval(pollState, 1000);
   setInterval(async () => { if (await loadDevices()) renderNodes(); }, 8000);
+  // Coming back from minimized: a hidden window's timers are slowed right down (to once a minute after
+  // a while), so catch up at once instead of showing old state until the next tick.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    pollState();
+    drawWires();
+    if (eqx && eqx.resize) eqx.resize();
+    if (rpx && rpx.resize) rpx.resize();
+  });
   pollMeters();
   pollSpectrum();
   pollExpertMeters();

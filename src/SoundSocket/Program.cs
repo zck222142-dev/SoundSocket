@@ -15,6 +15,12 @@ using SoundSocket.Settings;
 if (args.Length >= 3 && args[0] == "--mic-plugin" && OperatingSystem.IsWindows())
     return SoundSocket.Audio.Windows.MicPluginInstaller.Run(args[1], args[2]);
 
+// If anything ever crashes SoundSocket, write why to soundsocket.log (Settings → "Open log folder"),
+// so a friend's "it just closed" can be tracked down.
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+    Log.Error($"CRASH: {(e.ExceptionObject as Exception)?.ToString() ?? e.ExceptionObject?.ToString()}");
+TaskScheduler.UnobservedTaskException += (_, e) => { Log.Warn($"Background task failed: {e.Exception.GetBaseException()}"); e.SetObserved(); };
+
 bool background = args.Contains("--background");
 bool updated = args.Contains("--updated");
 // The version the update was supposed to install (newer update scripts pass it).

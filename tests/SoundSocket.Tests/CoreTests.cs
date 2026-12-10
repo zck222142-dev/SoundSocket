@@ -1416,3 +1416,31 @@ public class ReplayEditTests
         finally { st.Dispose(); File.Delete(path); }
     }
 }
+
+[TestClass]
+public class LeftoverHotkeyTests
+{
+    [TestMethod]
+    public void HotkeysForDeletedThingsAreDropped()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "sb", Type = NodeTypes.Soundboard, Clips = [new ClipConfig { Id = "c1" }] });
+        s.Graph.Links.Add(new LinkConfig { Id = "w1", From = "mic", To = "speakers" });
+        s.Scenes.Add(new SceneConfig { Id = "sc1", Name = "A" });
+        s.Hotkeys =
+        [
+            new() { Keys = "F1", Action = HotkeyActions.ToggleMute, Target = "mic" },        // keep
+            new() { Keys = "F2", Action = HotkeyActions.ToggleMute, Target = "deleted" },    // drop
+            new() { Keys = "F3", Action = HotkeyActions.ToggleLink, Target = "w1" },         // keep
+            new() { Keys = "F4", Action = HotkeyActions.ToggleLink, Target = "gone" },       // drop
+            new() { Keys = "F5", Action = HotkeyActions.Clip, Target = "sb/c1" },            // keep
+            new() { Keys = "F6", Action = HotkeyActions.Clip, Target = "sb/nope" },          // drop
+            new() { Keys = "F7", Action = HotkeyActions.Scene, Target = "sc-gone" },         // drop
+            new() { Keys = "F8", Action = HotkeyActions.Record, Target = null },             // keep (needs none)
+            new() { Keys = "F9", Action = HotkeyActions.ToggleBypass, Target = null },       // keep (not picked yet)
+            new() { Keys = "F10", Action = HotkeyActions.PushToTalk, Target = "gone-switch" }, // drop
+        ];
+        var keys = SettingsStore.Normalize(s).Hotkeys.Select(h => h.Keys).ToList();
+        CollectionAssert.AreEqual(new[] { "F1", "F3", "F5", "F8", "F9" }, keys);
+    }
+}
