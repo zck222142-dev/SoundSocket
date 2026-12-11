@@ -13,9 +13,15 @@ public static class AiModels
 {
     public const string Nsnet2File = "nsnet2-20ms-48k-baseline.onnx";
     public const string Ssns1File = "ssns-1.onnx";
+    public const string Ssns2File = "ssns-2.onnx";
 
     /// <summary>The model file for an AI engine.</summary>
-    public static string FileFor(string engine) => engine == NoiseEngines.Ssns1 ? Ssns1File : Nsnet2File;
+    public static string FileFor(string engine) => engine switch
+    {
+        NoiseEngines.Ssns1 => Ssns1File,
+        NoiseEngines.Ssns2 => Ssns2File,
+        _ => Nsnet2File,
+    };
 
     private static readonly object Lock = new();
     private static readonly Dictionary<string, Task<MaskNet>> Loading = [];

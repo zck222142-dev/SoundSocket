@@ -333,9 +333,11 @@ public static class NoiseEngines
     public const string Nsnet2 = "nsnet2";
     /// <summary>SSNS-1: SoundSocket's own model (the "Socket.AI" project).</summary>
     public const string Ssns1 = "ssns1";
+    /// <summary>SSNS-2: fuller voice than SSNS-1, as much noise removal as NSNet2.</summary>
+    public const string Ssns2 = "ssns2";
     /// <summary>The placeholder name before SSNS-1 existed; old settings with it become SSNS-1.</summary>
     public const string SocketAi = "socketai";
-    public static bool IsAi(string? e) => e is Nsnet2 or Ssns1;
+    public static bool IsAi(string? e) => e is Nsnet2 or Ssns1 or Ssns2;
 }
 
 public sealed class DuckerConfig

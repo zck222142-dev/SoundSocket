@@ -44,6 +44,8 @@ const NODE_W = 250;
 
 // Canvas view: drag the background to pan, scroll to zoom. Remembered per browser.
 let view = { x: 0, y: 0, z: 1 };
+/** AI noise engines and their badge names. */
+const AI_ENGINES = { nsnet2: 'NSNet2', ssns1: 'SSNS-1 (beta)', ssns2: 'SSNS-2 (beta)' };
 try { const v = JSON.parse(localStorage.getItem('soundsocket.view')); if (v && isFinite(v.x) && isFinite(v.y) && isFinite(v.z)) view = v; } catch { }
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -490,8 +492,8 @@ function pedalControls(n) {
   if ((n.type === 'compressor' && f.compressor.expert) || (n.type === 'gate' && f.gate.expert)) kids.push(el('div', { class: 'xbadge' }, 'EXPERT'));
   if (n.type === 'denoise') {
     const d = f.denoise;
-    if (d.engine === 'nsnet2' || d.engine === 'ssns1') kids.push(
-      el('div', { class: 'xbadge' }, d.engine === 'ssns1' ? 'AI · SSNS-1 (beta)' : 'AI · NSNet2'),
+    if (AI_ENGINES[d.engine]) kids.push(
+      el('div', { class: 'xbadge' }, 'AI · ' + AI_ENGINES[d.engine]),
       el('div', { class: 'echo-live denoise-live', 'data-denoise': n.id }, 'Starting the AI…'),
       knob('Max cut', n, d, 'aiReductionDb', -80, -3, 1, fmtDb));
     else kids.push(
@@ -1369,19 +1371,22 @@ function renderFx(body, n) {
     const engines = [
       ['basic', 'Basic', false],
       ['nsnet2', 'NSNet2 (AI)', false],
-      ['ssns1', 'SSNS-1 (AI, beta)', false],
+      ['ssns2', 'SSNS-2 (AI, fuller voice, beta)', false],
+      ['ssns1', 'SSNS-1 (AI, stronger, beta)', false],
     ];
     const pick = el('select', { title: 'Which noise remover this pedal uses', onchange: e => {
       d.engine = e.target.value; save(); refreshNode(n.id); renderSide();
     } }, ...engines.map(([v, label, off]) => el('option', { value: v, selected: v === d.engine, disabled: off }, label)));
     const parts = [el('div', { class: 'field' }, el('label', {}, 'Engine'), pick, el('span'))];
-    if (d.engine === 'nsnet2' || d.engine === 'ssns1') parts.push(
+    if (AI_ENGINES[d.engine]) parts.push(
       el('div', { class: 'note' }, 'AI noise removal: it has learned what voices sound like, so it removes anything else, including keyboards, clicks, barking and fans. Uses more of your processor than Basic. Adds about 30 ms of delay (fine for voice chat).'),
       el('div', { class: 'echo-live denoise-live', 'data-denoise': n.id }, 'Starting the AI…'),
       slider('Max cut', d, 'aiReductionDb', -80, -3, 1, fmtDb),
       el('div', { class: 'note' }, 'If your voice sounds thin or choppy, make Max cut smaller (closer to 0). Don\'t stack it with Discord\'s Krisp.'),
-      el('div', { class: 'note small' }, d.engine === 'ssns1'
-        ? 'SSNS-1 is SoundSocket\'s own noise model (beta), trained on Microsoft\'s DNS Challenge data. Smaller than NSNet2, so it uses less of your processor, and it keeps more treble. Compare it with NSNet2 and tell us which sounds better.'
+      el('div', { class: 'note small' }, d.engine === 'ssns2'
+        ? 'SSNS-2 is SoundSocket\'s own noise model (beta): keeps more of your voice than NSNet2 while removing about as much noise. A third of NSNet2\'s size, so it uses less of your processor.'
+        : d.engine === 'ssns1'
+        ? 'SSNS-1 is SoundSocket\'s own first noise model (beta): removes the most noise of the AI engines, but can make voices a little thinner. Try SSNS-2 if you sound thin.'
         : 'NSNet2 is Microsoft\'s noise suppression model (DNS Challenge), used under CC BY 4.0. SoundSocket runs it with its own code.'));
     else parts.push(
       el('div', { class: 'note' }, 'Learns what your steady background noise sounds like (fans, hiss, hum) and turns it down. Give it a second or two of quiet to learn. Put it before a gate or compressor. Adds about 5 ms of delay.'),
@@ -3069,7 +3074,7 @@ async function pollEchoMeters() {
     for (const box of document.querySelectorAll('.denoise-live[data-denoise]')) {
       const m = await api(`/pedal/${box.dataset.denoise}/meter`);
       if (m.engine === undefined) continue;
-      const ai = m.running === 'nsnet2' || m.running === 'ssns1';
+      const ai = !!AI_ENGINES[m.running];
       box.classList.toggle('good', ai);
       box.classList.toggle('warn', !!m.problem);
       box.textContent = m.problem ? m.problem

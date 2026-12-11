@@ -1534,6 +1534,32 @@ public class AiNoiseTests
     }
 
     [TestMethod]
+    public void Ssns2LoadsAndMatchesOnnxRuntime()
+    {
+        var net = MaskNet.Load(AiModels.ModelPath(AiModels.Ssns2File));
+        Assert.AreEqual(513, net.InputSize);
+        Assert.AreEqual(513, net.OutputSize);
+        // Reference numbers made by running the same input through Microsoft's ONNX Runtime.
+        var expected = new Dictionary<int, float[]>
+        {
+            [0] = [0.3174896f, 0.3122337f, 0.0817232f, 0.0944354f, 0.0898643f, 0.1697741f, 0.1483274f, 0.1614161f],
+            [5] = [0.9451198f, 0.9028752f, 0.4235045f, 0.4400282f, 0.4456461f, 0.8303858f, 0.9375858f, 0.9397155f],
+        };
+        int[] bins = [0, 1, 50, 100, 256, 400, 511, 512];
+        var st = net.CreateState();
+        var feat = new float[513]; var gain = new float[513];
+        for (int t = 0; t < 6; t++)
+        {
+            for (int k = 0; k < 513; k++) feat[k] = (float)(-4 + 2 * Math.Sin(0.37 * k + 1.3 * t) + 0.5 * Math.Cos((0.051 * k * k) % 7));
+            net.Run(st, feat, gain);
+            if (expected.TryGetValue(t, out var want))
+                for (int i = 0; i < bins.Length; i++) Assert.AreEqual(want[i], gain[bins[i]], 3e-5f, $"frame {t} band {bins[i]}");
+        }
+        Assert.AreEqual(AiModels.Ssns2File, AiModels.FileFor(NoiseEngines.Ssns2));
+        Assert.IsTrue(NoiseEngines.IsAi(NoiseEngines.Ssns2));
+    }
+
+    [TestMethod]
     public void OldSocketAiSettingBecomesSsns1()
     {
         var s = new AppSettings();

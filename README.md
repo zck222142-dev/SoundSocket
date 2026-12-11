@@ -60,7 +60,7 @@ Each pedal is its own node with a wire in, a wire out and a footswitch. Chain th
 
 | Pedal | What it does |
 |---|---|
-| 🧹 Noise suppression | Removes background noise. Pick the engine in **Edit**: **Basic** (fans, hiss, hum), **NSNet2** (AI by Microsoft, also removes keyboards, clicks and barking) or **SSNS-1** (our own AI, beta: smaller, keeps more treble). |
+| 🧹 Noise suppression | Removes background noise. Pick the engine in **Edit**: **Basic** (fans, hiss, hum), **NSNet2** (AI by Microsoft, also removes keyboards, clicks and barking) or our own AI models: **SSNS-2** (beta: keeps more of your voice than NSNet2, removes about as much noise) and **SSNS-1** (beta: removes the most noise, can sound thinner). |
 | 🧽 Echo canceller | Stops friends hearing themselves when you use speakers. Wire your mic into the top socket and what goes to your speakers into the pink one. |
 | 🚪 Noise gate | Silences quiet noise between words. |
 | 🎚 Equalizer | Shape the tone: 6 bands plus low cut. |
@@ -115,7 +115,7 @@ Each pedal is its own node with a wire in, a wire out and a footswitch. Chain th
 ## Good to know
 
 - **App audio and the Discord source** need Windows 11 on Windows (Windows 10 doesn't have Microsoft's per-app capture). On Windows 10, set the app's output to a VB-Cable and add that cable as a **Mic / Input** node.
-- **NSNet2** and **SSNS-1** add about 30 ms of delay and use more processor than Basic (SSNS-1 less than NSNet2). Don't stack it with Discord's own noise suppression (Krisp): use one or the other.
+- The AI engines (**NSNet2**, **SSNS-1**, **SSNS-2**) add about 30 ms of delay and use more processor than Basic (the SSNS models about a third of NSNet2's). Don't stack it with Discord's own noise suppression (Krisp): use one or the other.
 - **Hotkeys on Linux** only work while the SoundSocket window is focused, because Linux doesn't let apps grab keys system-wide. For keys that work everywhere, add a shortcut in your desktop's keyboard settings that runs `/path/to/SoundSocket --action record` (or `restart`, `mute <id>`, …).
 - **Mac** isn't supported.
 
@@ -173,5 +173,6 @@ Made with the help of others' work:
 
 - **NSNet2** noise suppression model by **Microsoft** (DNS Challenge), used unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [models/NSNet2-NOTICE.md](models/NSNet2-NOTICE.md).
 - **SSNS-1** noise suppression model: SoundSocket's own, trained on Microsoft's DNS Challenge data. See [models/SSNS-1-NOTICE.md](models/SSNS-1-NOTICE.md).
+- **SSNS-2** noise suppression model: SoundSocket's own, built on SSNS-1 with the same data. See [models/SSNS-2-NOTICE.md](models/SSNS-2-NOTICE.md).
 - **VB-Cable** by **VB-Audio Software** ([vb-cable.com](https://vb-cable.com)), donationware, included as VB-Audio allows.
 - **.NET** by **Microsoft**, MIT License.
