@@ -1541,7 +1541,7 @@ public class AiNoiseTests
         n.Fx.Denoise.Engine = NoiseEngines.SocketAi;
         s.Graph.Nodes.Add(n);
         SettingsStore.Normalize(s);
-        Assert.AreEqual(NoiseEngines.Ssns1, s.Graph.Nodes[0].Fx.Denoise.Engine);
+        Assert.AreEqual(NoiseEngines.Ssns1, s.Graph.Nodes.Single(x => x.Id == "d").Fx.Denoise.Engine);
         Assert.AreEqual(AiModels.Ssns1File, AiModels.FileFor(NoiseEngines.Ssns1));
         Assert.AreEqual(AiModels.Nsnet2File, AiModels.FileFor(NoiseEngines.Nsnet2));
     }
