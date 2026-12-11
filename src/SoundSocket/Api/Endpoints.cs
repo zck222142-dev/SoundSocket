@@ -53,6 +53,9 @@ public static class Endpoints
                 supportsAppCapture = b.SupportsAppCapture,
                 supportsVirtualDevices = b.SupportsVirtualDevices,
                 isWindows = OperatingSystem.IsWindows(),
+                // The 32-bit build only has the Simple view.
+                is32Bit = !Environment.Is64BitProcess,
+                os64Bit = Environment.Is64BitOperatingSystem,
                 osBuild = Environment.OSVersion.Version.Build,
                 vbCable = OperatingSystem.IsWindows() && b is SoundSocket.Audio.Windows.WasapiBackend w && w.FindVbCable() != null,
                 // VB-Cable's real device name, e.g. "CABLE Input (VB-Audio Virtual Cable)"

@@ -46,6 +46,9 @@ public sealed class AppSettings
     /// <summary>Tray menu / hotkey: silence every output at once.</summary>
     public bool MuteAll { get; set; }
 
+    /// <summary>"simple" = channel rows (input → pedals → output); anything else = the full node board.</summary>
+    public string? ViewMode { get; set; }
+
     /// <summary>Show a short pop-up on screen when a keybind (or MIDI button) does something (Windows).</summary>
     public bool KeybindNotifications { get; set; }
 

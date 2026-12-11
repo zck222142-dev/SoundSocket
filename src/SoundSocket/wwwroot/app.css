@@ -409,3 +409,38 @@ body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
 .rpx-status.warn { color: #f6ad55; }
 
 .echo-live.warn { color: #f6ad55; border-color: rgba(246,173,85,.4); }
+
+/* Simple | Full switch in the top bar */
+.view-switch { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.view-switch button { background: transparent; border: 0; padding: 5px 12px; cursor: pointer; color: var(--muted); }
+.view-switch button.on { background: var(--panel-2); color: var(--text); }
+
+/* Simple view: channels in rows */
+.simple { flex: 1; overflow: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; }
+.ch-row { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 12px 14px; overflow-x: auto; flex: none; }
+.ch-row.complex { border-style: dashed; }
+.ch-num { width: 26px; height: 26px; border-radius: 50%; background: var(--panel-2); display: grid; place-items: center;
+  color: var(--muted); font-size: 12px; flex: none; }
+.ch-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 230px;
+  display: flex; flex-direction: column; gap: 6px; }
+.ch-card.src { border-left: 3px solid var(--src); }
+.ch-card.dst { border-left: 3px solid var(--dst); }
+.ch-card select { width: 100%; }
+.ch-head { display: flex; align-items: center; gap: 6px; }
+.ch-head b { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-vol { display: flex; align-items: center; gap: 6px; }
+.ch-vol input[type=range] { flex: 1; min-width: 60px; }
+.ch-arrow { color: var(--muted); font-size: 18px; flex: none; }
+.ch-pedal { background: var(--panel-2); border: 1px solid var(--line); border-left: 3px solid var(--fx); border-radius: 8px;
+  padding: 8px 10px; width: 170px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+.ch-pedal:hover { border-color: var(--fx); }
+.ch-pedal.off { opacity: .55; }
+.ch-tools { display: flex; align-items: center; gap: 4px; }
+.ch-tools .toggle { margin-left: auto; }
+.ch-add { width: 130px; }
+.ch-outs { display: flex; flex-direction: column; gap: 6px; }
+.ch-del { margin-left: auto; align-self: flex-start; }
+.ch-note { color: var(--muted); max-width: 360px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.ch-addrow { display: flex; align-items: center; gap: 12px; padding: 4px 2px; }
+.ch-addrow select { width: 170px; }

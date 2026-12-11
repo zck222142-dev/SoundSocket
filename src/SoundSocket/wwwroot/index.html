@@ -15,6 +15,9 @@
       <button id="btn-undo" class="btn icon" title="Undo (Ctrl+Z)" disabled>↶</button>
       <button id="btn-redo" class="btn icon" title="Redo (Ctrl+Y)" disabled>↷</button>
     </div>
+    <div id="view-switch" class="view-switch" title="Simple: channels in rows. Full: the node board.">
+      <button data-view="simple">Simple</button><button data-view="full">Full</button>
+    </div>
     <div id="scenes" class="scenes"></div>
     <div class="spacer"></div>
     <button id="btn-muteall" class="btn" title="Mute every output at once (recorders keep recording)">🔇 Mute all</button>
@@ -90,6 +93,8 @@
         <button id="z-fit" title="Fit everything on screen">⤢</button>
       </div>
     </section>
+
+    <section id="simple" class="simple hidden"></section>
 
     <aside id="side" class="side hidden">
       <div class="side-head"><h3 id="side-title"></h3><button id="side-close" class="icon-btn" title="Close">✕</button></div>

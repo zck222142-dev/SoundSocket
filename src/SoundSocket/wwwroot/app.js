@@ -368,7 +368,13 @@ const linkById = id => S.graph.links.find(l => l.id === id);
 
 // ---------- Nodes ----------
 
+/** Redraws the board, and the Simple view's rows when that's showing. */
 function renderNodes() {
+  renderBoard();
+  if (isSimple()) renderSimple();
+}
+
+function renderBoard() {
   const box = $('#nodes'), groups = $('#groups');
   box.innerHTML = '';
   groups.innerHTML = '';
@@ -1681,8 +1687,8 @@ function renderSettings(body) {
       el('button', { class: 'btn small', onclick: () => window.open('https://vb-cable.com', '_blank') }, 'vb-cable.com')));
   }
 
-  // Discord mic plug-in (Windows)
-  if (D.isWindows) {
+  // Discord mic plug-in (Windows). Not for the 32-bit version on a 64-bit PC: Windows' audio engine is 64-bit there.
+  if (D.isWindows && !(D.is32Bit && D.os64Bit)) {
     const rows = el('div', {});
     for (const m of PLUG.mics) {
       const state = m.installed ? (m.connected ? 'Installed · running' : 'Installed · idle (no app using the mic)') : 'Not installed';
@@ -1887,10 +1893,9 @@ async function pollMeters() {
   try {
     const m = await api('/meters');
     for (const [id, v] of Object.entries(m)) {
-      const bar = document.querySelector(`[data-meter="${id}"]`);
-      if (!bar) continue;
       const db = v > 0 ? 20 * Math.log10(v) : -100;
-      bar.style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
+      for (const bar of document.querySelectorAll(`[data-meter="${id}"]`)) // board and Simple view
+        bar.style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
     }
   } catch { /* ignore */ }
   setTimeout(pollMeters, 100);
@@ -3118,6 +3123,218 @@ function expertToggle(n, cfg, label) {
 
 // ---------- Start ----------
 
+
+// ---------- Simple view ----------
+// Channels in rows, like tracks in Audacity: input → pedals → output(s). It's the same audio graph as
+// the full board, just shown differently: each row is a source wired through a straight line of
+// pedals to one or more outputs. Anything wired in a fancier way says so and points to Full view.
+
+const SIMPLE_FX = ['gate', 'denoise', 'eq', 'compressor', 'limiter', 'delay', 'stereo'];
+const SIMPLE_SRC = ['input', 'loopback', 'app'];
+const SIMPLE_DST = ['output', 'micsend', 'recorder'];
+const isSimple = () => !!(D && D.is32Bit) || S.viewMode === 'simple';
+
+/** Reads the graph as rows. Each: { src, pedals: [...], dsts: [...], ok } */
+function simpleChannels() {
+  const g = S.graph;
+  const outs = id => g.links.filter(l => l.from === id);
+  const ins = id => g.links.filter(l => l.to === id);
+  const rows = [];
+  const sources = g.nodes.filter(n => TYPES[n.type] && TYPES[n.type].kind === 'src')
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const src of sources) {
+    const row = { src, pedals: [], dsts: [], ok: true };
+    let cur = src;
+    const seen = new Set([src.id]);
+    for (;;) {
+      const o = outs(cur.id);
+      if (o.length === 0) break;
+      const targets = o.map(l => nodeById(l.to));
+      if (targets.some(t => !t)) { row.ok = false; break; }
+      if (targets.every(t => TYPES[t.type].kind === 'dst') && o.every(l => !l.toPort && !l.fromPort)) {
+        row.dsts = targets;
+        break;
+      }
+      const t = targets[0];
+      const straight = o.length === 1 && TYPES[t.type].kind === 'fx' && !o[0].toPort && !o[0].fromPort
+        && ins(t.id).length === 1 && !seen.has(t.id);
+      if (!straight) { row.ok = false; break; }
+      row.pedals.push(t);
+      seen.add(t.id);
+      cur = t;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** Re-wires a row as a straight line: src → pedals… → each dst. Keeps the wires' volume/mute into each output. */
+function rewireRow(row, pedals, dsts) {
+  const g = S.graph;
+  const members = new Set([row.src.id, ...row.pedals.map(p => p.id), ...pedals.map(p => p.id)]);
+  const keep = new Map(); // dst id → old link settings
+  for (const l of g.links) if (members.has(l.from) && dsts.some(d => d.id === l.to)) keep.set(l.to, l);
+  g.links = g.links.filter(l => !(members.has(l.from) && (members.has(l.to) || row.dsts.some(d => d.id === l.to) || dsts.some(d => d.id === l.to))));
+  const chain = [row.src, ...pedals];
+  for (let i = 0; i < chain.length - 1; i++)
+    g.links.push({ id: uid(), from: chain[i].id, to: chain[i + 1].id, gainDb: 0, muted: false });
+  for (const d of dsts) {
+    const old = keep.get(d.id);
+    g.links.push({ id: uid(), from: chain[chain.length - 1].id, to: d.id, gainDb: old ? old.gainDb : 0, muted: old ? old.muted : false, color: old ? old.color : undefined });
+  }
+  // Tidy positions too, so the full board stays readable.
+  const y = row.src.y;
+  pedals.forEach((p, i) => { p.x = row.src.x + 300 * (i + 1); p.y = y; });
+  dsts.forEach((d, i) => { if (!g.links.some(l => l.to === d.id && !members.has(l.from))) { d.x = row.src.x + 300 * (pedals.length + 1); d.y = y + i * 200; } });
+}
+
+function newSimpleNode(type, extra) {
+  const t = TYPES[type];
+  const same = S.graph.nodes.filter(n => n.type === type).length;
+  const n = { id: uid(), type, name: t.label + (same ? ` ${same + 1}` : ''), deviceId: null, x: 0, y: 0,
+    gainDb: 0, muted: false, monitor: false, bypass: false, fx: defaultFx(), ...extra };
+  if (type === 'micsend') { if (D.isWindows && D.vbCable) n.deviceId = 'vbcable'; n.name = micsendName(n); }
+  S.graph.nodes.push(n);
+  return n;
+}
+
+function addChannel(type) {
+  if (type === 'app' && !D.supportsAppCapture) return addNode('app'); // explains why not
+  const bottom = Math.max(0, ...S.graph.nodes.filter(n => !isDecoration(n.type)).map(n => n.y + 240));
+  const src = newSimpleNode(type, { x: 40, y: snap(bottom || 40) });
+  const out = newSimpleNode('output', { x: 340, y: src.y });
+  S.graph.links.push({ id: uid(), from: src.id, to: out.id, gainDb: 0, muted: false });
+  save(); renderNodes();
+}
+
+function removeChannel(row) {
+  if (!confirm(`Remove the channel "${row.src.name}" and its pedals?`)) return;
+  const gone = new Set([row.src.id, ...row.pedals.map(p => p.id)]);
+  // Outputs go too, unless another channel still uses them.
+  for (const d of row.dsts) if (!S.graph.links.some(l => l.to === d.id && !gone.has(l.from))) gone.add(d.id);
+  S.graph.nodes = S.graph.nodes.filter(n => !gone.has(n.id));
+  S.graph.links = S.graph.links.filter(l => !gone.has(l.from) && !gone.has(l.to));
+  S.hotkeys = S.hotkeys.filter(h => !gone.has(h.target));
+  if (side && gone.has(side.id)) closeSide();
+  save(); renderNodes();
+}
+
+function simpleSelect(n, onchange) {
+  const list = deviceList(n.type) || [];
+  const s = el('select', { onchange: e => { n.deviceId = e.target.value || null;
+      const d = list.find(x => x.id === n.deviceId); n.deviceName = d ? d.name : null;
+      if (n.type === 'micsend') n.name = micsendName(n);
+      save(); if (onchange) onchange(); } },
+    n.type === 'micsend' ? null : el('option', { value: '' }, n.type === 'app' ? '— pick an app —' : 'System default'),
+    ...list.map(d => el('option', { value: d.id, selected: d.id === n.deviceId }, d.name)));
+  return s;
+}
+
+function simpleVolume(n) {
+  const v = el('input', { type: 'range', min: -40, max: 12, step: 0.5, value: n.gainDb || 0, title: 'Volume (dB)',
+    oninput: e => { n.gainDb = +e.target.value; lab.textContent = `${n.gainDb > 0 ? '+' : ''}${n.gainDb.toFixed(1)} dB`; save(); } });
+  const lab = el('span', { class: 'muted' }, `${(n.gainDb || 0) > 0 ? '+' : ''}${(n.gainDb || 0).toFixed(1)} dB`);
+  const mute = el('button', { class: `btn small ${n.muted ? 'danger' : ''}`, onclick: () => { n.muted = !n.muted; save(); renderNodes(); } }, n.muted ? 'Muted' : 'Mute');
+  return el('div', { class: 'ch-vol' }, v, lab, mute);
+}
+
+function renderSimple() {
+  const box = $('#simple');
+  box.innerHTML = '';
+  const rows = simpleChannels();
+  rows.forEach((row, i) => {
+    const r = el('div', { class: 'ch-row' + (row.ok ? '' : ' complex') });
+    r.append(el('div', { class: 'ch-num' }, String(i + 1)));
+    const t = TYPES[row.src.type];
+    r.append(el('div', { class: 'ch-card src' },
+      el('div', { class: 'ch-head' }, el('b', {}, `${t.icon} ${row.src.name}`),
+        el('button', { class: 'icon-btn', title: 'More settings', onclick: () => openSide('fx', row.src.id) }, '⚙')),
+      deviceList(row.src.type) ? simpleSelect(row.src, renderNodes) : null,
+      simpleVolume(row.src),
+      el('div', { class: 'meter' }, el('i', { 'data-meter': row.src.id }))));
+    if (!row.ok) {
+      r.append(el('div', { class: 'ch-arrow' }, '→'),
+        el('div', { class: 'ch-note' }, 'This channel is wired in a way only Full view can show (a split, a mix or a side input).',
+          D.is32Bit ? null : el('button', { class: 'btn small', onclick: () => setView('full') }, 'Open Full view')),
+        el('button', { class: 'icon-btn ch-del', title: 'Remove channel', onclick: () => removeChannel(row) }, '✕'));
+      box.append(r);
+      return;
+    }
+    row.pedals.forEach((p, k) => {
+      const pt = TYPES[p.type];
+      const move = dir => { const ps = [...row.pedals]; const j = k + dir; [ps[k], ps[j]] = [ps[j], ps[k]]; rewireRow(row, ps, row.dsts); save(); renderNodes(); };
+      r.append(el('div', { class: 'ch-arrow' }, '→'),
+        el('div', { class: `ch-pedal ${p.bypass ? 'off' : ''}`, title: 'Click to edit', onclick: () => openSide('fx', p.id) },
+          el('div', { class: 'ch-head' }, el('b', {}, `${pt.icon} ${p.name}`)),
+          el('div', { class: 'ch-tools' },
+            el('button', { class: 'icon-btn', title: 'Move left', disabled: k === 0, onclick: e => { e.stopPropagation(); move(-1); } }, '◀'),
+            el('button', { class: 'icon-btn', title: 'Move right', disabled: k === row.pedals.length - 1, onclick: e => { e.stopPropagation(); move(1); } }, '▶'),
+            el('button', { class: `toggle small ${p.bypass ? '' : 'on'}`, title: 'On / bypassed', onclick: e => { e.stopPropagation(); p.bypass = !p.bypass; save(); renderNodes(); } }, p.bypass ? 'Off' : 'On'),
+            el('button', { class: 'icon-btn', title: 'Remove pedal', onclick: e => { e.stopPropagation();
+              rewireRow(row, row.pedals.filter(x => x !== p), row.dsts);
+              S.graph.nodes = S.graph.nodes.filter(n => n.id !== p.id);
+              S.graph.links = S.graph.links.filter(l => l.from !== p.id && l.to !== p.id);
+              if (side && side.id === p.id) closeSide();
+              save(); renderNodes(); } }, '✕'))));
+    });
+    const add = el('select', { class: 'ch-add', title: 'Add a pedal to this channel', onchange: e => {
+        const type = e.target.value; if (!type) return;
+        const p = newSimpleNode(type);
+        rewireRow(row, [...row.pedals, p], row.dsts);
+        save(); renderNodes(); openSide('fx', p.id); } },
+      el('option', { value: '' }, '+ pedal'),
+      ...SIMPLE_FX.map(ft => el('option', { value: ft }, `${TYPES[ft].icon} ${TYPES[ft].label}`)));
+    r.append(el('div', { class: 'ch-arrow' }, '→'), add, el('div', { class: 'ch-arrow' }, '→'));
+    const outs = el('div', { class: 'ch-outs' });
+    for (const d of row.dsts) {
+      const dt = TYPES[d.type];
+      const shared = S.graph.links.filter(l => l.to === d.id).length > 1;
+      outs.append(el('div', { class: 'ch-card dst' },
+        el('div', { class: 'ch-head' }, el('b', {}, `${dt.icon} ${d.name}`),
+          el('button', { class: 'icon-btn', title: 'More settings', onclick: () => openSide('fx', d.id) }, '⚙'),
+          el('button', { class: 'icon-btn', title: 'Take this output off the channel', onclick: () => {
+            S.graph.links = S.graph.links.filter(l => !(l.to === d.id && l.from === (row.pedals.length ? row.pedals[row.pedals.length - 1].id : row.src.id)));
+            if (!S.graph.links.some(l => l.to === d.id)) S.graph.nodes = S.graph.nodes.filter(n => n.id !== d.id);
+            save(); renderNodes(); } }, '✕')),
+        deviceList(d.type) ? simpleSelect(d, renderNodes) : null,
+        shared ? el('div', { class: 'muted' }, 'Shared with another channel') : null));
+    }
+    outs.append(el('select', { class: 'ch-add', onchange: e => {
+        const type = e.target.value; if (!type) return;
+        const d = newSimpleNode(type);
+        rewireRow(row, row.pedals, [...row.dsts, d]);
+        save(); renderNodes(); } },
+      el('option', { value: '' }, row.dsts.length ? '+ output' : '+ pick an output'),
+      ...SIMPLE_DST.filter(x => x !== 'micsend' || D.isWindows).map(x => el('option', { value: x }, `${TYPES[x].icon} ${TYPES[x].label}`))));
+    r.append(outs, el('button', { class: 'icon-btn ch-del', title: 'Remove channel', onclick: () => removeChannel(row) }, '✕'));
+    box.append(r);
+  });
+  box.append(el('div', { class: 'ch-addrow' },
+    el('select', { onchange: e => { const t = e.target.value; if (t) addChannel(t); } },
+      el('option', { value: '' }, '+ Add channel'),
+      ...SIMPLE_SRC.map(x => el('option', { value: x }, `${TYPES[x].icon} ${TYPES[x].label}`))),
+    el('span', { class: 'muted' }, rows.length
+      ? 'Each row is one channel: what comes in, the pedals it goes through, and where it goes out. Click a pedal to adjust it.'
+      : 'Start by adding a channel: for example your mic, going to your headphones.')));
+}
+
+function setView(mode) {
+  if (D.is32Bit) mode = 'simple';
+  S.viewMode = mode === 'simple' ? 'simple' : 'full';
+  save();
+  applyViewMode();
+}
+
+function applyViewMode() {
+  const simple = isSimple();
+  document.querySelector('.palette').classList.toggle('hidden', simple);
+  $('#canvas').classList.toggle('hidden', simple);
+  $('#simple').classList.toggle('hidden', !simple);
+  $('#view-switch').classList.toggle('hidden', !!D.is32Bit);
+  for (const b of document.querySelectorAll('#view-switch button')) b.classList.toggle('on', (b.dataset.view === 'simple') === simple);
+  if (simple) renderSimple(); else { renderBoard(); }
+}
+
 async function init() {
   [S, P] = await Promise.all([api('/settings'), api('/paths')]);
   await loadDevices();
@@ -3127,6 +3344,8 @@ async function init() {
     if (n.type === 'micsend' && DEFAULT_MICSEND_NAMES.has(n.name) && n.name !== micsendName(n)) { n.name = micsendName(n); renamed = true; }
   if (renamed) save();
   renderNodes();
+  for (const b of document.querySelectorAll('#view-switch button')) b.onclick = () => setView(b.dataset.view);
+  applyViewMode();
 
   setupPalette();
   $('#btn-restart').onclick = async () => { toast((await api('/engine/restart', 'POST')).message); setTimeout(pollState, 500); };
@@ -3135,7 +3354,7 @@ async function init() {
   $('#btn-update').onclick = applyUpdate;
   $('#side-close').onclick = closeSide;
   $('#side-backdrop').onclick = closeSide;
-  $('#side-body').addEventListener('change', () => { if (side && side.kind === 'fx') refreshNode(side.id); });
+  $('#side-body').addEventListener('change', () => { if (side && side.kind === 'fx') { refreshNode(side.id); if (isSimple()) renderSimple(); } });
   setupCanvas();
 
   document.addEventListener('keydown', async e => {

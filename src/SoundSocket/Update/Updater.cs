@@ -90,7 +90,7 @@ public sealed class Updater
 
     /// <summary>The release file name for this computer.</summary>
     public static string AssetName =>
-        OperatingSystem.IsWindows() ? "SoundSocket-win-x64.zip"
+        OperatingSystem.IsWindows() ? (Environment.Is64BitProcess ? "SoundSocket-win-x64.zip" : "SoundSocket-win-x86.zip")
         : IsDebInstall ? "SoundSocket-linux-x64.deb"
         : "SoundSocket-linux-x64.tar.gz";
 

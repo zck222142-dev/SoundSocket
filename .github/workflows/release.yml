@@ -84,6 +84,8 @@ jobs:
         include:
           - os: windows-latest
             rid: win-x64
+          - os: windows-latest
+            rid: win-x86   # 32-bit Windows 10: starts in (and only has) the Simple view
           - os: ubuntu-latest
             rid: linux-x64
     runs-on: ${{ matrix.os }}
@@ -98,7 +100,7 @@ jobs:
       # VB-Cable by VB-Audio (vb-cable.com), bundled unchanged as their licensing allows.
       # Stop if the setup inside isn't validly signed.
       - name: Get VB-Cable (Windows)
-        if: matrix.rid == 'win-x64'
+        if: startsWith(matrix.rid, 'win-')
         shell: pwsh
         run: |
           Invoke-WebRequest "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip" -OutFile vbcable.zip
@@ -111,9 +113,9 @@ jobs:
           "vbcable.zip SHA256: $((Get-FileHash vbcable.zip).Hash)"
 
       - name: Build mic plug-in (Windows)
-        if: matrix.rid == 'win-x64'
+        if: startsWith(matrix.rid, 'win-')
         run: |
-          cmake -S micplugin -B micplugin/build -A x64
+          cmake -S micplugin -B micplugin/build -A ${{ matrix.rid == 'win-x86' && 'Win32' || 'x64' }}
           cmake --build micplugin/build --config Release
 
       - name: Publish
@@ -124,24 +126,28 @@ jobs:
           -p:Version=$VERSION -o out/${{ matrix.rid }}
 
       - name: Package (Windows)
-        if: matrix.rid == 'win-x64'
+        if: startsWith(matrix.rid, 'win-')
         shell: pwsh
         run: |
-          if (!(Test-Path out/win-x64/VBCable/vbcable.zip)) { throw "VB-Cable package missing from the app folder" }
-          if (!(Test-Path out/win-x64/Models/nsnet2-20ms-48k-baseline.onnx)) { throw "NSNet2 model missing from the app folder" }
-          Compress-Archive -Path out/win-x64/* -DestinationPath SoundSocket-win-x64.zip
+          $rid = "${{ matrix.rid }}"
+          if (!(Test-Path out/$rid/VBCable/vbcable.zip)) { throw "VB-Cable package missing from the app folder" }
+          if (!(Test-Path out/$rid/Models/nsnet2-20ms-48k-baseline.onnx)) { throw "NSNet2 model missing from the app folder" }
+          if (!(Test-Path out/$rid/Models/ssns-2.onnx)) { throw "SSNS-2 model missing from the app folder" }
+          Compress-Archive -Path out/$rid/* -DestinationPath SoundSocket-$rid.zip
 
       # The installer: the app's files go inside SoundSocket-Setup.exe.
       # (The zip above is still published: the in-app Update button uses it.)
       - name: Build installer (Windows)
-        if: matrix.rid == 'win-x64'
+        if: startsWith(matrix.rid, 'win-')
         shell: pwsh
         run: |
-          dotnet publish src/SoundSocket.Setup/SoundSocket.Setup.csproj -c Release -r win-x64 `
+          $rid = "${{ matrix.rid }}"
+          dotnet publish src/SoundSocket.Setup/SoundSocket.Setup.csproj -c Release -r $rid `
             --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:EnableCompressionInSingleFile=true -p:Version=$env:VERSION `
-            "-p:PayloadZip=$env:GITHUB_WORKSPACE\SoundSocket-win-x64.zip" "-p:VbCableZip=$env:GITHUB_WORKSPACE\vbcable.zip" -o out/setup
-          Copy-Item out/setup/SoundSocket-Setup.exe SoundSocket-Setup.exe
+            "-p:PayloadZip=$env:GITHUB_WORKSPACE\SoundSocket-$rid.zip" "-p:VbCableZip=$env:GITHUB_WORKSPACE\vbcable.zip" -o out/setup
+          $name = if ($rid -eq 'win-x86') { 'SoundSocket-Setup-32bit.exe' } else { 'SoundSocket-Setup.exe' }
+          Copy-Item out/setup/SoundSocket-Setup.exe $name
 
       - name: Package (Linux)
         if: matrix.rid == 'linux-x64'

@@ -4,7 +4,7 @@
 
 It's a free alternative to Voicemeeter for Windows and Linux, built on each system's own audio. It has a soundboard, instant replay, scenes, hotkeys and MIDI controller support.
 
-**Version 1.0** · Free and open source (GPL-3.0)
+**Version 1.4** · Free and open source (GPL-3.0)
 
 ## Install
 
@@ -13,6 +13,7 @@ Download the installer for your system from the [Releases page](https://github.c
 | System | Download | Then |
 |---|---|---|
 | **Windows 10 / 11** | `SoundSocket-Setup.exe` | Double-click it and press **Install**. |
+| **Windows 10, 32-bit** (older PCs) | `SoundSocket-Setup-32bit.exe` | Same as above. Opens in the **Simple view**. |
 | **Linux** (Ubuntu, Mint, Pop!_OS, Debian…) | `SoundSocket-linux-x64.deb` | Double-click it and press **Install** in the Software app. |
 | Other Linux | `SoundSocket-linux-x64.tar.gz` | Unpack anywhere and run `SoundSocket`. |
 
@@ -27,7 +28,11 @@ After that, SoundSocket is in your Start menu / apps menu like any other app.
 
 The first time you open SoundSocket, a **setup wizard** asks for your mic and headphones, and whether you want Discord, mic clean-up, a soundboard and to hear yourself. Then it builds the board for you. You can run it again from **Settings → Share & setup**.
 
-To build a board by hand:
+**Simple or Full:** the switch in the top bar picks how you see your setup.
+- **Simple** shows **channels in rows**, like tracks in Audacity: what comes in → the pedals it goes through → where it goes out. Add a channel, pick the devices, add pedals with **+ pedal**, move them with ◀ ▶, click one to adjust it. It has the everyday pedals: noise gate, noise suppression, EQ, compressor, limiter, delay and stereo tools.
+- **Full** is the node board with every pedal, splits, mixes and the rest. Both show the same setup, so you can switch any time. (The 32-bit version has the Simple view only.)
+
+To build a board by hand in Full view:
 
 1. Click a source on the left (for example **Mic / Input**) and a destination (for example **Output**).
 2. Pick the device in each node's dropdown.
@@ -165,6 +170,15 @@ Change `<Version>` in `src/SoundSocket/SoundSocket.csproj` and `src/SoundSocket.
 - The window is plain HTML/CSS/JavaScript with no outside libraries.
 
 Settings live in `%APPDATA%\SoundSocket` (Windows) or `~/.config/soundsocket` (Linux), along with the log file.
+
+## History
+
+How SoundSocket grew, release by release. Each purple loop is a beta that was tested and then merged in.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/release-history-dark.svg">
+  <img alt="SoundSocket release history: from v0.1.0 to the latest version, with each beta branch merging back in" src="docs/release-history-light.svg" width="680">
+</picture>
 
 ## Licence and credits
 

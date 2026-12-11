@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="1200" viewBox="0 0 680 1200" role="img" aria-label="SoundSocket release history">
+<path d="M110 50 L110 1112" fill="none" stroke="#1D9E75" stroke-width="3" stroke-linecap="round"/>
+<path d="M110 1112 L110 1144" fill="none" stroke="#1D9E75" stroke-width="3" stroke-dasharray="3 5" stroke-linecap="round"/>
+<path d="M110 126 C110 140 150 136 150 150 L150 172 C150 184 110 178 110 192" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 296 C110 310 150 306 150 320 L150 342 C150 354 110 348 110 362" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 364 C110 378 150 374 150 388 L150 410 C150 422 110 416 110 430" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 432 C110 446 150 442 150 456 L150 478 C150 490 110 484 110 498" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 500 C110 514 150 510 150 524 L150 646 C150 658 110 652 110 666" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 670 C110 684 150 680 150 694 L150 716 C150 728 110 722 110 736" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 738 C110 752 150 748 150 762 L150 784 C150 796 110 790 110 804" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 808 C110 822 150 818 150 832 L150 1024 C150 1036 110 1030 110 1042" fill="none" stroke="#D85A30" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 842 C110 856 190 852 190 866 L190 956 C190 968 110 962 110 974" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 978 C110 992 190 988 190 1002 L190 1022 C190 1034 110 1030 110 1042" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<path d="M110 1046 C110 1060 150 1056 150 1070 L150 1092 C150 1104 110 1098 110 1110" fill="none" stroke="#7F77DD" stroke-width="2" stroke-linecap="round"/>
+<text x="30" y="54" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">Dec 6</text>
+<text x="30" y="198" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">Dec 7</text>
+<text x="30" y="334" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">Dec 8</text>
+<text x="30" y="572" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">Dec 9</text>
+<text x="30" y="844" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">Dec 10</text>
+<text x="30" y="1014" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">Dec 11</text>
+<circle cx="110" cy="50" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="54" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.1.0 · first version: wires and pedals</text>
+<circle cx="110" cy="84" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="88" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.2.0 – v0.2.2 · auto releases, updater fixes</text>
+<circle cx="110" cy="118" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="122" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.3.0 · noise suppression, ducker, delay</text>
+<circle cx="150" cy="160" r="4.5" fill="#7F77DD"/>
+<text x="230" y="164" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">mic-plugin · betas 8–12</text>
+<circle cx="110" cy="194" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="198" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.4.0 · VB-Cable into Discord, Win 10 app audio</text>
+<circle cx="110" cy="228" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="232" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.5.0 · eight new pedals</text>
+<circle cx="110" cy="262" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="266" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.6.0 · paint, sticky notes, snap to grid</text>
+<circle cx="110" cy="296" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="300" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.7.0 · Switch and Slider pedals</text>
+<circle cx="150" cy="330" r="4.5" fill="#7F77DD"/>
+<text x="230" y="334" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">big-update · beta 23</text>
+<circle cx="110" cy="364" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="368" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.8.0 · scenes, soundboard, setup wizard</text>
+<circle cx="150" cy="398" r="4.5" fill="#7F77DD"/>
+<text x="230" y="402" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">win11-audio-fixes · betas 26–27</text>
+<circle cx="110" cy="432" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="436" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.8.1 · Windows 11 sound, updater fixes</text>
+<circle cx="150" cy="466" r="4.5" fill="#7F77DD"/>
+<text x="230" y="470" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">expert-mode · betas 30–33</text>
+<circle cx="110" cy="500" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="504" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.9.0 · expert mode, full EQ editor</text>
+<circle cx="150" cy="534" r="4.5" fill="#7F77DD"/>
+<text x="230" y="538" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">flip-flop · beta 36</text>
+<circle cx="150" cy="568" r="4.5" fill="#7F77DD"/>
+<text x="230" y="572" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">replay-midi · betas 37–38</text>
+<circle cx="150" cy="602" r="4.5" fill="#7F77DD"/>
+<text x="230" y="606" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">echo-cancel · betas 39–45 (plus bug scrub 2)</text>
+<circle cx="150" cy="636" r="4.5" fill="#7F77DD"/>
+<text x="230" y="640" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">replay-edit · beta 47</text>
+<circle cx="110" cy="670" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="674" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v0.9.4 · instant replay, MIDI, echo canceller</text>
+<circle cx="150" cy="704" r="4.5" fill="#7F77DD"/>
+<text x="230" y="708" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">nsnet2 · betas 50–54</text>
+<circle cx="110" cy="738" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="742" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v1.0.0 · NSNet2 AI, bug scrub 3</text>
+<circle cx="150" cy="772" r="4.5" fill="#7F77DD"/>
+<text x="230" y="776" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">readme · beta 57</text>
+<circle cx="110" cy="806" r="5" fill="#ffffff" stroke="#1D9E75" stroke-width="2"/>
+<text x="230" y="810" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">README tidy-up on main (still 1.0.0)</text>
+<circle cx="150" cy="840" r="4.5" fill="#D85A30"/>
+<text x="230" y="844" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">ssns-1 · betas 59–75, SSNS-1 and SSNS-2 training</text>
+<circle cx="190" cy="874" r="4.5" fill="#7F77DD"/>
+<text x="230" y="878" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">wire-buses · beta 62</text>
+<circle cx="190" cy="908" r="4.5" fill="#7F77DD"/>
+<text x="230" y="912" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">panel-popup · betas 63–66</text>
+<circle cx="190" cy="942" r="4.5" fill="#7F77DD"/>
+<text x="230" y="946" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">ssns1-pedal · betas 69–71</text>
+<circle cx="110" cy="976" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="980" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v1.1.0 · SSNS-1, tidy wires, middle panels</text>
+<circle cx="190" cy="1010" r="4.5" fill="#7F77DD"/>
+<text x="230" y="1014" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">ssns2-pedal · betas 76–77</text>
+<circle cx="110" cy="1044" r="6" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="1048" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#1f2328">v1.2.0 · SSNS-2, training code on main</text>
+<circle cx="150" cy="1078" r="4.5" fill="#7F77DD"/>
+<text x="230" y="1082" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">keybind-popup · betas 79–80</text>
+<circle cx="110" cy="1112" r="7" fill="#1D9E75" stroke="#ffffff" stroke-width="1.5"/>
+<text x="230" y="1116" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1f2328">v1.3.0 · keybind pop-ups</text>
+<line x1="40" y1="1176" x2="64" y2="1176" stroke="#1D9E75" stroke-width="3"/><text x="72" y="1180" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">main releases</text>
+<line x1="190" y1="1176" x2="214" y2="1176" stroke="#7F77DD" stroke-width="2"/><text x="222" y="1180" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">betas, merged</text>
+<line x1="340" y1="1176" x2="364" y2="1176" stroke="#D85A30" stroke-width="2"/><text x="372" y="1180" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">AI training branch</text>
+</svg>

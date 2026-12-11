@@ -12,6 +12,15 @@ internal static class Program
 
         if (uninstall) return RunUninstall();
 
+        // The 32-bit setup on a 64-bit PC: the normal version is better there (and has the same Simple view).
+        if (!Environment.Is64BitProcess && Environment.Is64BitOperatingSystem
+            && MessageBox.Show("This is the 32-bit version of SoundSocket, made for 32-bit Windows 10.\n\n"
+                + "This PC is 64-bit, so the normal SoundSocket-Setup.exe is the better choice (it has the same Simple view, "
+                + "plus the full board). The mic plug-in isn't available in the 32-bit version on a 64-bit PC.\n\n"
+                + "Install the 32-bit version anyway?", "SoundSocket (32-bit)",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return 0;
+
         Application.Run(new SetupForm());
         return 0;
     }
