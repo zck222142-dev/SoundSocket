@@ -752,9 +752,10 @@ public sealed class PedalProcessor
         _denoise?.Update(cfg.Denoise);
         if (_denoise != null)
         {
+            // Switching engine (also from one AI model to the other) drops the running AI.
+            if (cfg.Denoise.Engine != _engine) { _ai = null; _aiProblem = null; }
             _engine = cfg.Denoise.Engine;
             _aiReductionDb = cfg.Denoise.AiReductionDb;
-            if (!NoiseEngines.IsAi(_engine)) { _ai = null; _aiProblem = null; }
             _ai?.SetMaxReduction(_aiReductionDb);
         }
         _ducker?.Update(cfg.Ducker);
@@ -803,7 +804,7 @@ public sealed class PedalProcessor
     /// <summary>Picks up the AI model once it has loaded (it loads in the background; Basic runs meanwhile).</summary>
     private void StartAi()
     {
-        var net = AiModels.Get(AiModels.Nsnet2File, out var problem);
+        var net = AiModels.Get(AiModels.FileFor(_engine), out var problem);
         if (problem != null) { _aiProblem = problem; return; }
         if (net == null) return; // still loading
         try { _ai = new AiDenoiser(net); _ai.SetMaxReduction(_aiReductionDb); }

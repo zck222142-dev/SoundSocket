@@ -331,8 +331,11 @@ public static class NoiseEngines
 {
     public const string Basic = "basic";
     public const string Nsnet2 = "nsnet2";
-    public const string SocketAi = "socketai"; // not trained yet
-    public static bool IsAi(string? e) => e is Nsnet2;
+    /// <summary>SSNS-1: SoundSocket's own model (the "Socket.AI" project).</summary>
+    public const string Ssns1 = "ssns1";
+    /// <summary>The placeholder name before SSNS-1 existed; old settings with it become SSNS-1.</summary>
+    public const string SocketAi = "socketai";
+    public static bool IsAi(string? e) => e is Nsnet2 or Ssns1;
 }
 
 public sealed class DuckerConfig

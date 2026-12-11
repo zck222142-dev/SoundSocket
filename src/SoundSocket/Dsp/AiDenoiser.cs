@@ -1,5 +1,6 @@
 using SoundSocket.Audio;
 using SoundSocket.Platform;
+using SoundSocket.Settings;
 
 namespace SoundSocket.Dsp;
 
@@ -11,6 +12,10 @@ namespace SoundSocket.Dsp;
 public static class AiModels
 {
     public const string Nsnet2File = "nsnet2-20ms-48k-baseline.onnx";
+    public const string Ssns1File = "ssns-1.onnx";
+
+    /// <summary>The model file for an AI engine.</summary>
+    public static string FileFor(string engine) => engine == NoiseEngines.Ssns1 ? Ssns1File : Nsnet2File;
 
     private static readonly object Lock = new();
     private static readonly Dictionary<string, Task<MaskNet>> Loading = [];

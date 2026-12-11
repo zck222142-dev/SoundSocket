@@ -48,6 +48,11 @@
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="..\..\models\NSNet2-NOTICE.md" Link="Models\NSNet2-NOTICE.md"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- SSNS-1, SoundSocket's own noise model (see models/SSNS-1-NOTICE.md). -->
+    <None Include="..\..\models\ssns-1.onnx" Link="Models\ssns-1.onnx"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="..\..\models\SSNS-1-NOTICE.md" Link="Models\SSNS-1-NOTICE.md"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <ItemGroup Condition="Exists('$(MicPluginDll)')">

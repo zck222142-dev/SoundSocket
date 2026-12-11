@@ -1508,6 +1508,44 @@ public class AiNoiseTests
         Assert.AreEqual(0.193365, gain.Average(), 2e-4);
     }
 
+    [TestMethod]
+    public void Ssns1LoadsAndMatchesOnnxRuntime()
+    {
+        var net = MaskNet.Load(AiModels.ModelPath(AiModels.Ssns1File));
+        Assert.AreEqual(513, net.InputSize);
+        Assert.AreEqual(513, net.OutputSize);
+        Assert.IsTrue(net.Parameters is > 2_000_000 and < 2_600_000, $"{net.Parameters}");
+        // Reference numbers made by running the same input through Microsoft's ONNX Runtime.
+        var expected = new Dictionary<int, float[]>
+        {
+            [0] = [0.0134233f, 0.0214942f, 0.0170176f, 0.0084026f, 0.0060466f, 0.0061547f, 0.0009302f, 0.0009877f],
+            [5] = [0.0005903f, 0.0010338f, 0.0005080f, 0.0002972f, 0.0000420f, 0.0000224f, 0.0000014f, 0.0000016f],
+        };
+        int[] bins = [0, 1, 50, 100, 256, 400, 511, 512];
+        var st = net.CreateState();
+        var feat = new float[513]; var gain = new float[513];
+        for (int t = 0; t < 6; t++)
+        {
+            for (int k = 0; k < 513; k++) feat[k] = (float)(-4 + 2 * Math.Sin(0.37 * k + 1.3 * t) + 0.5 * Math.Cos((0.051 * k * k) % 7));
+            net.Run(st, feat, gain);
+            if (expected.TryGetValue(t, out var want))
+                for (int i = 0; i < bins.Length; i++) Assert.AreEqual(want[i], gain[bins[i]], 1e-5f, $"frame {t} band {bins[i]}");
+        }
+    }
+
+    [TestMethod]
+    public void OldSocketAiSettingBecomesSsns1()
+    {
+        var s = new AppSettings();
+        var n = new NodeConfig { Id = "d", Type = NodeTypes.Denoise };
+        n.Fx.Denoise.Engine = NoiseEngines.SocketAi;
+        s.Graph.Nodes.Add(n);
+        SettingsStore.Normalize(s);
+        Assert.AreEqual(NoiseEngines.Ssns1, s.Graph.Nodes[0].Fx.Denoise.Engine);
+        Assert.AreEqual(AiModels.Ssns1File, AiModels.FileFor(NoiseEngines.Ssns1));
+        Assert.AreEqual(AiModels.Nsnet2File, AiModels.FileFor(NoiseEngines.Nsnet2));
+    }
+
     private static float[] Stereo(Func<int, double> f, double seconds)
     {
         int n = (int)(seconds * 48000); var x = new float[n * 2];

@@ -490,8 +490,8 @@ function pedalControls(n) {
   if ((n.type === 'compressor' && f.compressor.expert) || (n.type === 'gate' && f.gate.expert)) kids.push(el('div', { class: 'xbadge' }, 'EXPERT'));
   if (n.type === 'denoise') {
     const d = f.denoise;
-    if (d.engine === 'nsnet2') kids.push(
-      el('div', { class: 'xbadge' }, 'AI · NSNet2'),
+    if (d.engine === 'nsnet2' || d.engine === 'ssns1') kids.push(
+      el('div', { class: 'xbadge' }, d.engine === 'ssns1' ? 'AI · SSNS-1 (beta)' : 'AI · NSNet2'),
       el('div', { class: 'echo-live denoise-live', 'data-denoise': n.id }, 'Starting the AI…'),
       knob('Max cut', n, d, 'aiReductionDb', -80, -3, 1, fmtDb));
     else kids.push(
@@ -1364,23 +1364,25 @@ function renderFx(body, n) {
 
   if (n.type === 'denoise') {
     const d = f.denoise;
-    d.engine = d.engine || 'basic';
+    d.engine = d.engine === 'socketai' ? 'ssns1' : (d.engine || 'basic');
     if (d.aiReductionDb === undefined) d.aiReductionDb = -60;
     const engines = [
       ['basic', 'Basic', false],
       ['nsnet2', 'NSNet2 (AI)', false],
-      ['socketai', 'Socket.AI (soon)', true],
+      ['ssns1', 'SSNS-1 (AI, beta)', false],
     ];
     const pick = el('select', { title: 'Which noise remover this pedal uses', onchange: e => {
       d.engine = e.target.value; save(); refreshNode(n.id); renderSide();
     } }, ...engines.map(([v, label, off]) => el('option', { value: v, selected: v === d.engine, disabled: off }, label)));
     const parts = [el('div', { class: 'field' }, el('label', {}, 'Engine'), pick, el('span'))];
-    if (d.engine === 'nsnet2') parts.push(
+    if (d.engine === 'nsnet2' || d.engine === 'ssns1') parts.push(
       el('div', { class: 'note' }, 'AI noise removal: it has learned what voices sound like, so it removes anything else, including keyboards, clicks, barking and fans. Uses more of your processor than Basic. Adds about 30 ms of delay (fine for voice chat).'),
       el('div', { class: 'echo-live denoise-live', 'data-denoise': n.id }, 'Starting the AI…'),
       slider('Max cut', d, 'aiReductionDb', -80, -3, 1, fmtDb),
       el('div', { class: 'note' }, 'If your voice sounds thin or choppy, make Max cut smaller (closer to 0). Don\'t stack it with Discord\'s Krisp.'),
-      el('div', { class: 'note small' }, 'NSNet2 is Microsoft\'s noise suppression model (DNS Challenge), used under CC BY 4.0. SoundSocket runs it with its own code.'));
+      el('div', { class: 'note small' }, d.engine === 'ssns1'
+        ? 'SSNS-1 is SoundSocket\'s own noise model (beta), trained on Microsoft\'s DNS Challenge data. Smaller than NSNet2, so it uses less of your processor, and it keeps more treble. Compare it with NSNet2 and tell us which sounds better.'
+        : 'NSNet2 is Microsoft\'s noise suppression model (DNS Challenge), used under CC BY 4.0. SoundSocket runs it with its own code.'));
     else parts.push(
       el('div', { class: 'note' }, 'Learns what your steady background noise sounds like (fans, hiss, hum) and turns it down. Give it a second or two of quiet to learn. Put it before a gate or compressor. Adds about 5 ms of delay.'),
       slider('Amount', d, 'amount', 0, 2, 0.05, fmtPct),
@@ -3067,11 +3069,12 @@ async function pollEchoMeters() {
     for (const box of document.querySelectorAll('.denoise-live[data-denoise]')) {
       const m = await api(`/pedal/${box.dataset.denoise}/meter`);
       if (m.engine === undefined) continue;
-      box.classList.toggle('good', m.running === 'nsnet2');
+      const ai = m.running === 'nsnet2' || m.running === 'ssns1';
+      box.classList.toggle('good', ai);
       box.classList.toggle('warn', !!m.problem);
       box.textContent = m.problem ? m.problem
         : m.loading ? 'Loading the AI model… (Basic runs meanwhile)'
-        : m.running === 'nsnet2' ? (m.reductionDb == null ? 'AI ready · waiting for sound' : `AI running · removing ${Math.max(0, -Math.round(m.reductionDb))} dB right now`)
+        : ai ? (m.reductionDb == null ? 'AI ready · waiting for sound' : `AI running · removing ${Math.max(0, -Math.round(m.reductionDb))} dB right now`)
         : 'Waiting for sound…';
     }
   } catch { }

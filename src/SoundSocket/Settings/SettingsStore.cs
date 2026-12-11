@@ -268,7 +268,8 @@ public sealed class SettingsStore
         {
             var d = n.Fx?.Denoise;
             if (d == null) continue;
-            if (d.Engine is not (NoiseEngines.Basic or NoiseEngines.Nsnet2 or NoiseEngines.SocketAi)) d.Engine = NoiseEngines.Basic;
+            if (d.Engine == NoiseEngines.SocketAi) d.Engine = NoiseEngines.Ssns1;
+            if (d.Engine is not (NoiseEngines.Basic or NoiseEngines.Nsnet2 or NoiseEngines.Ssns1)) d.Engine = NoiseEngines.Basic;
             d.AiReductionDb = double.IsFinite(d.AiReductionDb) ? Math.Clamp(d.AiReductionDb, -80, -3) : -60;
         }
         // A hotkey whose node, wire, scene or sound was deleted would still be registered with Windows,
