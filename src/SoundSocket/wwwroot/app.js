@@ -1863,6 +1863,8 @@ async function pollState() {
 }
 
 async function pollSpectrum() {
+  // Minimized or hidden: nothing to draw, so don't ask (checks again in a second).
+  if (document.hidden) { setTimeout(pollSpectrum, 1000); return; }
   try {
     if (S && S.graph.nodes.some(n => n.type === 'spectrum')) {
       const data = await api('/spectrum');
@@ -1884,6 +1886,8 @@ async function pollSpectrum() {
 }
 
 async function pollMeters() {
+  // Minimized or hidden: nothing to draw, so don't ask (checks again in a second).
+  if (document.hidden) { setTimeout(pollMeters, 1000); return; }
   try {
     const m = await api('/meters');
     for (const [id, v] of Object.entries(m)) {
@@ -2711,6 +2715,7 @@ function closeEqEditor() {
 
 async function pollEqView() {
   if (!eqx) return;
+  if (document.hidden) { setTimeout(pollEqView, 1000); return; }
   const id = eqx.n.id;
   try {
     const v = await api(`/pedal/${id}/eq?bands=160`);
@@ -3065,6 +3070,7 @@ function drawGateGraph(cv, gc, m) {
 
 /** Echo canceller pedals on the board: how much echo they're removing right now. */
 async function pollEchoMeters() {
+  if (document.hidden) { setTimeout(pollEchoMeters, 1000); return; }
   try {
     for (const box of document.querySelectorAll('.echo-live[data-echo]')) {
       const m = await api(`/pedal/${box.dataset.echo}/meter`);
@@ -3091,6 +3097,7 @@ async function pollEchoMeters() {
 
 /** Live graphs in the side panel for the expert compressor/gate. */
 async function pollExpertMeters() {
+  if (document.hidden) { setTimeout(pollExpertMeters, 1000); return; }
   try {
     const cv = side && side.kind === 'fx' ? document.querySelector(`canvas[data-xgraph="${side.id}"]`) : null;
     const n = cv && nodeById(side.id);
