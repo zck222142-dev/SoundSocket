@@ -45,7 +45,7 @@ const NODE_W = 250;
 // Canvas view: drag the background to pan, scroll to zoom. Remembered per browser.
 let view = { x: 0, y: 0, z: 1 };
 /** AI noise engines and their badge names. */
-const AI_ENGINES = { nsnet2: 'NSNet2', ssns1: 'SSNS-1 (beta)', ssns2: 'SSNS-2 (beta)' };
+const AI_ENGINES = { nsnet2: 'NSNet2', ssns1: 'SSNS-1', ssns2: 'SSNS-2' };
 try { const v = JSON.parse(localStorage.getItem('soundsocket.view')); if (v && isFinite(v.x) && isFinite(v.y) && isFinite(v.z)) view = v; } catch { }
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -1370,9 +1370,9 @@ function renderFx(body, n) {
     if (d.aiReductionDb === undefined) d.aiReductionDb = -60;
     const engines = [
       ['basic', 'Basic', false],
-      ['nsnet2', 'NSNet2 (AI)', false],
-      ['ssns2', 'SSNS-2 (AI, fuller voice, beta)', false],
-      ['ssns1', 'SSNS-1 (AI, stronger, beta)', false],
+      ['nsnet2', 'NSNet2', false],
+      ['ssns2', 'SSNS-2', false],
+      ['ssns1', 'SSNS-1', false],
     ];
     const pick = el('select', { title: 'Which noise remover this pedal uses', onchange: e => {
       d.engine = e.target.value; save(); refreshNode(n.id); renderSide();
@@ -1384,9 +1384,9 @@ function renderFx(body, n) {
       slider('Max cut', d, 'aiReductionDb', -80, -3, 1, fmtDb),
       el('div', { class: 'note' }, 'If your voice sounds thin or choppy, make Max cut smaller (closer to 0). Don\'t stack it with Discord\'s Krisp.'),
       el('div', { class: 'note small' }, d.engine === 'ssns2'
-        ? 'SSNS-2 is SoundSocket\'s own noise model (beta): keeps more of your voice than NSNet2 while removing about as much noise. A third of NSNet2\'s size, so it uses less of your processor.'
+        ? 'SSNS-2 is SoundSocket\'s own AI noise model: keeps more of your voice than NSNet2 while removing about as much noise. A third of NSNet2\'s size, so it uses less of your processor.'
         : d.engine === 'ssns1'
-        ? 'SSNS-1 is SoundSocket\'s own first noise model (beta): removes the most noise of the AI engines, but can make voices a little thinner. Try SSNS-2 if you sound thin.'
+        ? 'SSNS-1 is SoundSocket\'s own first AI noise model: removes the most noise of the AI engines, but can make voices a little thinner. Try SSNS-2 if you sound thin.'
         : 'NSNet2 is Microsoft\'s noise suppression model (DNS Challenge), used under CC BY 4.0. SoundSocket runs it with its own code.'));
     else parts.push(
       el('div', { class: 'note' }, 'Learns what your steady background noise sounds like (fans, hiss, hum) and turns it down. Give it a second or two of quiet to learn. Put it before a gate or compressor. Adds about 5 ms of delay.'),

@@ -60,7 +60,7 @@ Each pedal is its own node with a wire in, a wire out and a footswitch. Chain th
 
 | Pedal | What it does |
 |---|---|
-| 🧹 Noise suppression | Removes background noise. Pick the engine in **Edit**: **Basic** (fans, hiss, hum), **NSNet2** (AI by Microsoft, also removes keyboards, clicks and barking) or our own AI models: **SSNS-2** (beta: keeps more of your voice than NSNet2, removes about as much noise) and **SSNS-1** (beta: removes the most noise, can sound thinner). |
+| 🧹 Noise suppression | Removes background noise. Pick the engine in **Edit**: **Basic** (fans, hiss, hum), **NSNet2** (AI by Microsoft, also removes keyboards, clicks and barking) or our own AI models: **SSNS-2** (keeps more of your voice than NSNet2, removes about as much noise) and **SSNS-1** (removes the most noise, can sound thinner). |
 | 🧽 Echo canceller | Stops friends hearing themselves when you use speakers. Wire your mic into the top socket and what goes to your speakers into the pink one. |
 | 🚪 Noise gate | Silences quiet noise between words. |
 | 🎚 Equalizer | Shape the tone: 6 bands plus low cut. |
