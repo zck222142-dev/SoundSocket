@@ -60,7 +60,7 @@ Each pedal is its own node with a wire in, a wire out and a footswitch. Chain th
 
 | Pedal | What it does |
 |---|---|
-| 🧹 Noise suppression | Removes background noise. Pick the engine in **Edit**: **Basic** (fans, hiss, hum), **NSNet2** (AI by Microsoft, also removes keyboards, clicks and barking) or **Socket.AI** (our own AI, coming later). |
+| 🧹 Noise suppression | Removes background noise. Pick the engine in **Edit**: **Basic** (fans, hiss, hum), **NSNet2** (AI by Microsoft, also removes keyboards, clicks and barking) or **SSNS-1** (our own AI, beta: smaller, keeps more treble). |
 | 🧽 Echo canceller | Stops friends hearing themselves when you use speakers. Wire your mic into the top socket and what goes to your speakers into the pink one. |
 | 🚪 Noise gate | Silences quiet noise between words. |
 | 🎚 Equalizer | Shape the tone: 6 bands plus low cut. |
@@ -102,6 +102,8 @@ Each pedal is its own node with a wire in, a wire out and a footswitch. Chain th
 - **🖌 Paint**: color pedals and wires with a brush.
 - **📝 Notes** and **▭ Group boxes** to label and organise your board.
 - **Snapping** to a grid (Settings → Canvas).
+- **Tidy wires**: double-click a wire to add a bend dot and drag it. Drop dots onto each other to bundle wires into one thick bus (with a count). Double-click a dot to remove it.
+- **Edit in the middle**: Settings → Canvas can open Edit and Settings as a window in the middle of the screen instead of on the right.
 
 ### Sharing and more
 
@@ -113,7 +115,7 @@ Each pedal is its own node with a wire in, a wire out and a footswitch. Chain th
 ## Good to know
 
 - **App audio and the Discord source** need Windows 11 on Windows (Windows 10 doesn't have Microsoft's per-app capture). On Windows 10, set the app's output to a VB-Cable and add that cable as a **Mic / Input** node.
-- **NSNet2** adds about 30 ms of delay and uses more processor than Basic. Don't stack it with Discord's own noise suppression (Krisp): use one or the other.
+- **NSNet2** and **SSNS-1** add about 30 ms of delay and use more processor than Basic (SSNS-1 less than NSNet2). Don't stack it with Discord's own noise suppression (Krisp): use one or the other.
 - **Hotkeys on Linux** only work while the SoundSocket window is focused, because Linux doesn't let apps grab keys system-wide. For keys that work everywhere, add a shortcut in your desktop's keyboard settings that runs `/path/to/SoundSocket --action record` (or `restart`, `mute <id>`, …).
 - **Mac** isn't supported.
 
@@ -170,5 +172,6 @@ SoundSocket is Copyright (c) 2026 Referee_Kenobi, released under the [GNU Genera
 Made with the help of others' work:
 
 - **NSNet2** noise suppression model by **Microsoft** (DNS Challenge), used unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [models/NSNet2-NOTICE.md](models/NSNet2-NOTICE.md).
+- **SSNS-1** noise suppression model: SoundSocket's own, trained on Microsoft's DNS Challenge data. See [models/SSNS-1-NOTICE.md](models/SSNS-1-NOTICE.md).
 - **VB-Cable** by **VB-Audio Software** ([vb-cable.com](https://vb-cable.com)), donationware, included as VB-Audio allows.
 - **.NET** by **Microsoft**, MIT License.
