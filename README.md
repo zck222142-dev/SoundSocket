@@ -103,6 +103,7 @@ Each pedal is its own node with a wire in, a wire out and a footswitch. Chain th
 - **📝 Notes** and **▭ Group boxes** to label and organise your board.
 - **Snapping** to a grid (Settings → Canvas).
 - **Tidy wires**: double-click a wire to add a bend dot and drag it. Drop dots onto each other to bundle wires into one thick bus (with a count). Double-click a dot to remove it.
+- **Keybind pop-ups** (Windows): Settings → Hotkeys can show a short pop-up at the bottom of the screen whenever a keybind or MIDI button does something, so you know it worked while SoundSocket is in the background.
 - **Edit in the middle**: Settings → Canvas can open Edit and Settings as a window in the middle of the screen instead of on the right.
 
 ### Sharing and more
