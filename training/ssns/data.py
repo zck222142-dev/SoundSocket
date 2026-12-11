@@ -25,6 +25,9 @@ class Clips:
             ai = len(self.arrays)
             self.arrays.append(a)
             self.items += [(ai, start, n) for start, n in s["clips"]]
+        if not self.items:
+            self.p = None
+            return
         # Keep 2% of the clips aside for checking progress (never trained on).
         rng = np.random.default_rng(1234)
         order = rng.permutation(len(self.items))
@@ -53,21 +56,31 @@ class Clips:
 
 
 class Examples(torch.utils.data.IterableDataset):
-    def __init__(self, folder: str, part: str = "train", seed: int = 0):
+    """
+    Endless (voice, noise) pairs. If your own recordings were added (prepare_mine.py), a share of the
+    examples (mine_share) uses your voice and/or your noises, so the model gets good at your setup.
+    """
+
+    def __init__(self, folder: str, part: str = "train", seed: int = 0, mine_share: float = 0.3):
         super().__init__()
         self.folder = Path(folder)
         index = json.loads((self.folder / "index.json").read_text())
-        self.part, self.seed, self.index = part, seed, index
+        self.part, self.seed, self.index, self.mine_share = part, seed, index, mine_share
         self.clean = self.noise = None
 
     def __iter__(self):
         if self.clean is None:  # open the files inside each worker
             self.clean = Clips(self.folder, "clean", self.index, self.part)
             self.noise = Clips(self.folder, "noise", self.index, self.part)
+            # Your own recordings are only trained on (the check examples stay the same for everyone).
+            mine = self.part == "train" and self.mine_share > 0
+            self.my_clean = Clips(self.folder, "myclean", self.index, "train") if mine else None
+            self.my_noise = Clips(self.folder, "mynoise", self.index, "train") if mine else None
         info = torch.utils.data.get_worker_info()
         rng = np.random.default_rng([self.seed, info.id if info else 0])
+        pick = lambda own, common: own if own is not None and own.p is not None and rng.random() < self.mine_share else common
         while True:
-            yield self.clean.get(rng, loop=False), self.noise.get(rng, loop=True)
+            yield pick(self.my_clean, self.clean).get(rng, loop=False), pick(self.my_noise, self.noise).get(rng, loop=True)
 
 
 def _fftconv(x: torch.Tensor, h: torch.Tensor) -> torch.Tensor:

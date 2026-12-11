@@ -18,18 +18,21 @@ from features import features, stft
 from model import SSNS, export_onnx
 
 
-def loss_fn(mask, noisy_spec, clean_spec, c=0.3, alpha=0.3):
+def loss_fn(mask, noisy_spec, clean_spec, c=0.3, alpha=0.3, overcut=1.0):
     """
     Compares the cleaned sound with the real voice using 'compressed' loudness (power 0.3), which is
     closer to how ears hear: quiet details count, not just the loud parts. Mixes a part that cares
     about phase too (alpha) with a part that only cares about loudness. Scaled per example so loud
     and quiet examples count the same.
+
+    overcut > 1 makes cutting voice cost more than leaving a little noise (SSNS-2: fuller voice).
     """
     out = mask * noisy_spec
     mo, mc = out.abs().clamp(min=1e-8), clean_spec.abs().clamp(min=1e-8)
     co, cc = mo ** c, mc ** c
     complex_err = (co * out / mo - cc * clean_spec / mc).abs() ** 2
-    mag_err = (co - cc) ** 2
+    diff = co - cc  # below zero: voice was cut; above zero: noise was left
+    mag_err = torch.where(diff < 0, overcut * diff ** 2, diff ** 2)
     norm = (noisy_spec.abs().clamp(min=1e-8) ** (2 * c)).mean(dim=(1, 2), keepdim=True)
     return ((alpha * complex_err + (1 - alpha) * mag_err) / norm).mean()
 
@@ -55,6 +58,10 @@ def main():
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--hidden", type=int, default=384)
     ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--overcut", type=float, default=1.0, help="how much more cutting voice costs than leaving noise")
+    ap.add_argument("--init-from", help="start from this trained model (best.pt) instead of from scratch")
+    ap.add_argument("--mine-share", type=float, default=0.3, help="share of examples using your own recordings, if any")
+    ap.add_argument("--name", default="ssns-1", help="name of the exported model file")
     args = ap.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -72,7 +79,7 @@ def main():
     g.manual_seed(0)
 
     loader = torch.utils.data.DataLoader(
-        Examples(args.data, "train", seed=int(time.time())), batch_size=args.batch,
+        Examples(args.data, "train", seed=int(time.time()), mine_share=args.mine_share), batch_size=args.batch,
         num_workers=2, pin_memory=True, persistent_workers=True)
     batches = iter(loader)
 
@@ -103,6 +110,10 @@ def main():
             print(f"Carrying on from step {step}. The training examples changed, so 'best' starts over.")
         else:
             print(f"Carrying on from step {step} (best check score so far {best:.4f})")
+    elif args.init_from:
+        sd = torch.load(args.init_from, map_location=dev)
+        model.load_state_dict(sd["model"] if "model" in sd else sd)
+        print(f"Starting from {args.init_from} ({model.parameters_count() / 1e6:.2f}M numbers)")
     else:
         print(f"New model: {model.parameters_count() / 1e6:.2f}M numbers. Measuring the data first...")
         measure_stats(model, [next(batches) for _ in range(20)], dev, g)
@@ -120,7 +131,7 @@ def main():
         total = 0.0
         for noisy, target in val:
             ns, ts = stft(noisy), stft(target)
-            total += loss_fn(model(features(ns)), ns, ts).item()
+            total += loss_fn(model(features(ns)), ns, ts, overcut=args.overcut).item()
         model.train()
         return total / len(val)
 
@@ -138,7 +149,7 @@ def main():
             pg["lr"] = lr
         with torch.autocast(dev, dtype=torch.float16, enabled=dev == "cuda"):
             mask = model(feat)
-        loss = loss_fn(mask.float(), ns, ts)
+        loss = loss_fn(mask.float(), ns, ts, overcut=args.overcut)
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
@@ -179,8 +190,8 @@ def main():
     # Always leave a ready-to-try model file next to the checkpoint.
     if (out / "best.pt").exists():
         model.load_state_dict(torch.load(out / "best.pt", map_location=dev))
-    export_onnx(model, str(out / "ssns-1.onnx"))
-    print(f"Saved {out / 'ssns-1.onnx'}")
+    export_onnx(model, str(out / f"{args.name}.onnx"))
+    print(f"Saved {out / (args.name + '.onnx')}")
 
 
 if __name__ == "__main__":
