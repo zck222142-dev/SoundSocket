@@ -12,7 +12,7 @@ import torch
 SR = 48000
 SEG = 4 * SR  # 4-second examples
 # Bump when the way examples are mixed changes: check scores from before aren't comparable.
-DATA_VERSION = 3  # 3: check examples made the same way on CPU and GPU
+DATA_VERSION = 4  # 4: pretend-mic variety (random mic sound on the voice)
 
 
 class Clips:
@@ -116,6 +116,25 @@ def _fake_rooms(b: int, device, g: torch.Generator):
     return rir, early
 
 
+def _mic_sound(x: torch.Tensor, g: torch.Generator) -> torch.Tensor:
+    """
+    Gives each voice a random "mic sound", so the model gets used to many kinds of mic, not just
+    studio ones: brighter or duller (tilt), more or less bass, sometimes the thin sound of a
+    headset (bass cut) or a cheap mic (treble cut). Our own simple EQ, done on the whole clip at once.
+    """
+    b, n, dev = x.shape[0], x.shape[1], x.device
+    u = lambda lo, hi: lo + (hi - lo) * torch.rand(b, 1, device=dev, generator=g)
+    yes = lambda p: (torch.rand(b, 1, device=dev, generator=g) < p).float()
+    f = torch.fft.rfftfreq(n, 1 / SR).to(dev).clamp(min=10.0)[None]
+    db = u(-3, 3) * torch.log2(f / 1000)                                         # tilt per octave
+    db = db + u(-6, 6) * torch.sigmoid((u(150, 400) - f) / 60)                   # bass shelf
+    db = db - yes(0.3) * 30 * torch.sigmoid((u(80, 250) - f) / 25)               # headset: bass cut
+    db = db - yes(0.3) * 40 * torch.sigmoid((f - u(7000, 16000)) / 800)          # cheap mic: treble cut
+    db = db * yes(0.7)  # 30% of voices stay as they are
+    db = db - db.amax(1, keepdim=True).clamp(min=0)  # never boost anything above where it was
+    return torch.fft.irfft(torch.fft.rfft(x) * 10 ** (db / 20), n)
+
+
 def _rms(x: torch.Tensor) -> torch.Tensor:
     """Loudness of the parts where something is happening (ignores silent stretches)."""
     frames = x[:, : x.shape[1] // 480 * 480].reshape(x.shape[0], -1, 480)
@@ -128,6 +147,8 @@ def mix(clean: torch.Tensor, noise: torch.Tensor, g: torch.Generator):
     """clean, noise: [batch, samples] on the GPU -> (noisy input, voice the model should keep)."""
     b, dev = clean.shape[0], clean.device
     u = lambda lo, hi: lo + (hi - lo) * torch.rand(b, 1, device=dev, generator=g)
+
+    clean = _mic_sound(clean, g)  # the voice as some mic would hear it (also what we want back)
 
     # Echo on half the examples.
     rir, early = _fake_rooms(b, dev, g)

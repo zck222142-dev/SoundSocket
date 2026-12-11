@@ -19,6 +19,7 @@ from model import SSNS, export_onnx
 
 
 def loss_fn(mask, noisy_spec, clean_spec, c=0.3, alpha=0.3, overcut=1.0):
+    # overcut can be one number or one per band (513), e.g. from band_overcut().
     """
     Compares the cleaned sound with the real voice using 'compressed' loudness (power 0.3), which is
     closer to how ears hear: quiet details count, not just the loud parts. Mixes a part that cares
@@ -35,6 +36,15 @@ def loss_fn(mask, noisy_spec, clean_spec, c=0.3, alpha=0.3, overcut=1.0):
     mag_err = torch.where(diff < 0, overcut * diff ** 2, diff ** 2)
     norm = (noisy_spec.abs().clamp(min=1e-8) ** (2 * c)).mean(dim=(1, 2), keepdim=True)
     return ((alpha * complex_err + (1 - alpha) * mag_err) / norm).mean()
+
+
+def band_overcut(overcut: float, low: float | None, dev):
+    """How much cutting voice costs in each of the 513 bands: 'low' in the lower voice (500-1500 Hz)."""
+    w = torch.full((513,), overcut, device=dev)
+    if low is not None:
+        f = torch.arange(513, device=dev) * 48000 / 1024
+        w[(f >= 500) & (f < 1500)] = low
+    return w
 
 
 @torch.no_grad()
@@ -59,6 +69,7 @@ def main():
     ap.add_argument("--hidden", type=int, default=384)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--overcut", type=float, default=1.0, help="how much more cutting voice costs than leaving noise")
+    ap.add_argument("--overcut-low", type=float, help="overcut for the lower voice (500-1500 Hz), if different")
     ap.add_argument("--init-from", help="start from this trained model (best.pt) instead of from scratch")
     ap.add_argument("--mine-share", type=float, default=0.3, help="share of examples using your own recordings, if any")
     ap.add_argument("--name", default="ssns-1", help="name of the exported model file")
@@ -67,6 +78,7 @@ def main():
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     if dev == "cpu":
         print("No graphics card found! In Colab: Runtime > Change runtime type > T4 GPU.")
+    oc = band_overcut(args.overcut, args.overcut_low, dev)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     ck_path = out / "checkpoint.pt"
@@ -131,7 +143,7 @@ def main():
         total = 0.0
         for noisy, target in val:
             ns, ts = stft(noisy), stft(target)
-            total += loss_fn(model(features(ns)), ns, ts, overcut=args.overcut).item()
+            total += loss_fn(model(features(ns)), ns, ts, overcut=oc).item()
         model.train()
         return total / len(val)
 
@@ -149,7 +161,7 @@ def main():
             pg["lr"] = lr
         with torch.autocast(dev, dtype=torch.float16, enabled=dev == "cuda"):
             mask = model(feat)
-        loss = loss_fn(mask.float(), ns, ts, overcut=args.overcut)
+        loss = loss_fn(mask.float(), ns, ts, overcut=oc)
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
