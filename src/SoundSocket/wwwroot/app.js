@@ -1664,6 +1664,9 @@ function renderSettings(body) {
       : 'These work while this window is focused. For system-wide keys, add a shortcut in your desktop\'s keyboard settings that runs: SoundSocket --action record   (or restart, mute <id>, …)'),
     hk,
     ...(ST ? ST.hotkeyProblems.map(p => el('div', { class: 'problem' }, p)) : []),
+    ...(D.isWindows ? [el('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px' },
+      check('Show a pop-up when a keybind or MIDI button does something', S, 'keybindNotifications'),
+      el('button', { class: 'btn small', onclick: async () => toast((await api('/keypopup/test', 'POST')).message) }, 'Show me'))] : []),
     el('button', { class: 'btn small', onclick: () => { S.hotkeys.push({ keys: '', action: 'record', target: null }); save(); renderSide(); } }, '+ Add hotkey')));
 
   // VB-Cable (Windows)

@@ -110,8 +110,8 @@ public sealed class MidiControl : IDisposable
     {
         try
         {
-            if (m.Action is HotkeyActions.PushToTalk or HotkeyActions.PushToMute) _state.Hold(m.Action, m.Target, down);
-            else if (down) _state.RunAction(m.Action, m.Target);
+            if (m.Action is HotkeyActions.PushToTalk or HotkeyActions.PushToMute) _state.Notify(_state.Hold(m.Action, m.Target, down));
+            else if (down) _state.Notify(_state.RunAction(m.Action, m.Target));
         }
         catch (Exception e) { Log.Warn($"MIDI action: {e.Message}"); }
     }

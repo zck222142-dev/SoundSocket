@@ -1534,6 +1534,18 @@ public class AiNoiseTests
     }
 
     [TestMethod]
+    public void KeybindPopUpSettingIsOffByDefaultAndSaved()
+    {
+        var s = new AppSettings();
+        Assert.IsFalse(s.KeybindNotifications);
+        s.KeybindNotifications = true;
+        var copy = SettingsStore.Clone(s);
+        Assert.IsTrue(copy.KeybindNotifications);
+        using var n = KeyNotifierFactory.Create();
+        n.Show(""); // nothing to show: no window, no error
+    }
+
+    [TestMethod]
     public void Ssns2LoadsAndMatchesOnnxRuntime()
     {
         var net = MaskNet.Load(AiModels.ModelPath(AiModels.Ssns2File));

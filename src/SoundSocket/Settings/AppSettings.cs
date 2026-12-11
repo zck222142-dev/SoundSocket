@@ -46,6 +46,9 @@ public sealed class AppSettings
     /// <summary>Tray menu / hotkey: silence every output at once.</summary>
     public bool MuteAll { get; set; }
 
+    /// <summary>Show a short pop-up on screen when a keybind (or MIDI button) does something (Windows).</summary>
+    public bool KeybindNotifications { get; set; }
+
     /// <summary>Open the edit/settings panel as a window in the middle of the screen instead of on the right.</summary>
     public bool PanelsInMiddle { get; set; }
 

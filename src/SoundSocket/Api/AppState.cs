@@ -36,7 +36,7 @@ public sealed class AppState : IDisposable
         Backend = backend;
         Engine = new AudioEngine(backend);
         Engine.RestartRequested += () => { Log.Info("A device changed. Restarting engine."); RestartEngine(); };
-        Hotkeys = HotkeyServiceFactory.Create(b => RunAction(b.Action, b.Target), (b, down) => Hold(b.Action, b.Target, down));
+        Hotkeys = HotkeyServiceFactory.Create(b => Notify(RunAction(b.Action, b.Target)), (b, down) => Notify(Hold(b.Action, b.Target, down)));
         _saveLater = new Timer(_ => SaveNow(), null, Timeout.Infinite, Timeout.Infinite);
         Midi = new MidiControl(this);
         Url = $"http://127.0.0.1:{settings.Port}/";
@@ -144,6 +144,19 @@ public sealed class AppState : IDisposable
             _deviceSignature = DeviceSignature();
             _defaultSignature = DefaultSignature();
         }
+    }
+
+    /// <summary>The keybind pop-up (Windows; does nothing elsewhere).</summary>
+    public IKeyNotifier KeyNotifier { get; } = KeyNotifierFactory.Create();
+
+    /// <summary>After a keybind or MIDI button: show what happened, if that's switched on in Settings.</summary>
+    public string Notify(string message)
+    {
+        if (!string.IsNullOrWhiteSpace(message) && Settings.KeybindNotifications)
+        {
+            try { KeyNotifier.Show(message); } catch (Exception e) { Log.Warn($"Keybind pop-up: {e.Message}"); }
+        }
+        return message;
     }
 
     /// <summary>Runs a hotkey / button action. Returns a short message for the user.</summary>
@@ -421,6 +434,7 @@ public sealed class AppState : IDisposable
         _saveLater.Dispose(); // no late save firing while we shut down
         Engine.Dispose();
         Hotkeys.Dispose();
+        KeyNotifier.Dispose();
         Backend.Dispose();
     }
 }

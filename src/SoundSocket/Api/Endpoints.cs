@@ -140,6 +140,13 @@ public static class Endpoints
 
         api.MapPost("/action", (ActionRequest r) => Results.Json(new { message = state.RunAction(r.Action, r.Target) }));
 
+        // Settings → Hotkeys "Show me": shows the keybind pop-up once.
+        api.MapPost("/keypopup/test", () =>
+        {
+            state.KeyNotifier.Show("Keybind pop-ups are on");
+            return Results.Json(new { message = OperatingSystem.IsWindows() ? "Look at the bottom of your screen." : "Keybind pop-ups are Windows only for now." });
+        });
+
         // Push-to-talk from the window (key down / key up)
         api.MapPost("/hold", (HoldRequest r) => Results.Json(new { message = state.Hold(r.Action, r.Target, r.Down) }));
 
