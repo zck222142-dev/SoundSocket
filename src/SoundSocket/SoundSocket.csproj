@@ -10,6 +10,11 @@
     <AssemblyName>SoundSocket</AssemblyName>
     <RootNamespace>SoundSocket</RootNamespace>
     <Version>1.4.0</Version>
+    <!-- Desktop memory mode. The web toolkit defaults to "server" mode: a memory area per CPU core
+         (hundreds of MB on many-core PCs) and clean-ups that pause the whole app, audio included.
+         Workstation + concurrent cleans up in the background with tiny pauses. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <Copyright>Copyright (c) 2026 Referee_Kenobi. GPL-3.0.</Copyright>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- COM interop (Windows audio) needs these left on -->
