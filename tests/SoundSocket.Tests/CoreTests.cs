@@ -1534,6 +1534,23 @@ public class AiNoiseTests
     }
 
     [TestMethod]
+    public void MovedDeviceIsFoundByName()
+    {
+        var s = new AppSettings();
+        s.Graph.Nodes.Clear();
+        s.Graph.Nodes.Add(new NodeConfig { Id = "mic", Type = NodeTypes.Input, DeviceId = "{old-usb-port}", DeviceName = "Blue Yeti" });
+        s.Graph.Nodes.Add(new NodeConfig { Id = "ph", Type = NodeTypes.Output, DeviceId = "{phones}" });            // no name yet
+        s.Graph.Nodes.Add(new NodeConfig { Id = "gone", Type = NodeTypes.Input, DeviceId = "{x}", DeviceName = "Unplugged mic" });
+        var inputs = new List<SoundSocket.Audio.DeviceInfo> { new("{new-usb-port}", "Blue Yeti", false) };
+        var outputs = new List<SoundSocket.Audio.DeviceInfo> { new("{phones}", "Headphones", true) };
+        Assert.IsTrue(SoundSocket.Api.AppState.RelinkByName(s, inputs, outputs, []));
+        Assert.AreEqual("{new-usb-port}", s.Graph.Nodes.Single(n => n.Id == "mic").DeviceId);   // followed by name
+        Assert.AreEqual("Headphones", s.Graph.Nodes.Single(n => n.Id == "ph").DeviceName);      // name noted for next time
+        Assert.AreEqual("{x}", s.Graph.Nodes.Single(n => n.Id == "gone").DeviceId);             // not here: left alone
+        Assert.IsFalse(SoundSocket.Api.AppState.RelinkByName(s, inputs, outputs, []));                          // nothing more to do
+    }
+
+    [TestMethod]
     public void KeybindPopUpSettingIsOffByDefaultAndSaved()
     {
         var s = new AppSettings();

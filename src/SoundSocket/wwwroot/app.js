@@ -426,7 +426,8 @@ function nodeEl(n) {
         s.append(el('option', { value: d.id, selected: d.id === n.deviceId }, d.name + (d.isDefault ? ' (default)' : '')));
         if (d.id === n.deviceId) found = true;
       }
-      if (!found) s.append(el('option', { value: n.deviceId, selected: true }, n.deviceId + ' (not found)'));
+      // A saved device that isn't here now (unplugged, or a setup from another PC): show its name, not Windows' id.
+      if (!found) s.append(el('option', { value: n.deviceId, selected: true }, `${n.deviceName || 'Saved device'} (not plugged in)`));
       body.append(s);
     }
     if (n.type === 'soundboard') body.append(soundboardPads(n));

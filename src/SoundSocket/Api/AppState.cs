@@ -49,6 +49,7 @@ public sealed class AppState : IDisposable
 
     public void Start()
     {
+        RelinkDevices(starting: true);
         lock (_lock)
         {
             VirtualDeviceProblems = Backend.EnsureVirtualDevices(_settings.VirtualDevices).ToList();
@@ -375,6 +376,7 @@ public sealed class AppState : IDisposable
                 }
             }
             if (Engine.NodeErrors.Count == 0) return;
+            if (RelinkDevices()) return; // found a missing device under a new id: Update restarted the engine
             var sig = DeviceSignature();
             if (sig != _deviceSignature)
             {
@@ -383,6 +385,60 @@ public sealed class AppState : IDisposable
             }
         }
         catch (Exception e) { Log.Warn($"Watchdog: {e.Message}"); }
+    }
+
+    /// <summary>
+    /// Windows gives a device a new id when it's plugged into another USB port, after driver updates,
+    /// or on another PC. Nodes remember the device's name too: if the saved id isn't there any more
+    /// but a device with the same name is, switch to it. Also notes the name for nodes that don't
+    /// have one yet (setups from before names were saved), so this works next time.
+    /// Returns true if it changed anything.
+    /// </summary>
+    public bool RelinkDevices(bool starting = false)
+    {
+        IReadOnlyList<DeviceInfo> inputs, outputs, loopbacks;
+        try { inputs = Backend.GetInputs(); outputs = Backend.GetOutputs(); loopbacks = Backend.GetLoopbacks(); }
+        catch { return false; }
+        var s = Settings;
+        if (!RelinkByName(s, inputs, outputs, loopbacks)) return false;
+        if (starting)
+        {
+            // The engine isn't running yet: just take the fixed settings; it starts with them.
+            lock (_lock) { _settings = SettingsStore.Normalize(s); Revision++; }
+            try { _saveLater.Change(1000, Timeout.Infinite); } catch (ObjectDisposedException) { }
+        }
+        else Update(s);
+        return true;
+    }
+
+    /// <summary>The matching for RelinkDevices (no devices or engine needed, so it can be tested).</summary>
+    public static bool RelinkByName(AppSettings s, IReadOnlyList<DeviceInfo> inputs, IReadOnlyList<DeviceInfo> outputs, IReadOnlyList<DeviceInfo> loopbacks)
+    {
+        bool changed = false;
+        foreach (var n in s.Graph.Nodes)
+        {
+            var list = n.Type switch
+            {
+                NodeTypes.Input => inputs,
+                NodeTypes.Output => outputs,
+                NodeTypes.Loopback => loopbacks,
+                _ => null,
+            };
+            if (list == null || string.IsNullOrEmpty(n.DeviceId)) continue;
+            var here = list.FirstOrDefault(d => d.Id == n.DeviceId);
+            if (here != null)
+            {
+                if (string.IsNullOrEmpty(n.DeviceName)) { n.DeviceName = here.Name; changed = true; }
+                continue;
+            }
+            if (string.IsNullOrEmpty(n.DeviceName)) continue;
+            var byName = list.Where(d => string.Equals(d.Name, n.DeviceName, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (byName.Count != 1) continue; // none, or several with that name: can't tell which
+            Log.Info($"\"{n.DeviceName}\" has a new id now; {n.Name} follows it.");
+            n.DeviceId = byName[0].Id;
+            changed = true;
+        }
+        return changed;
     }
 
     private string DeviceSignature()
