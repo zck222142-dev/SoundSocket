@@ -27,8 +27,7 @@
   <div id="banner" class="banner hidden"></div>
 
   <main class="layout">
-    <aside class="palette">
-      <h3>Add</h3>
+    <div id="pedal-src" hidden>
       <div class="group-label">Sources</div>
       <button class="add" data-type="input"><b>🎤 Mic / Input</b><small>Any microphone or line-in</small></button>
       <button class="add" data-type="loopback"><b>🔊 Speaker capture</b><small>Everything playing on an output</small></button>
@@ -71,8 +70,9 @@
         Drag the background to move around. Scroll to zoom.<br>
         🖌 Paint (bottom left of the canvas) colors pedals and wires.
       </div>
-    </aside>
+    </div>
 
+    <div class="workarea">
     <section id="canvas" class="canvas">
       <div id="world">
         <div id="groups"></div>
@@ -96,6 +96,11 @@
       <div id="side-body"></div>
     </aside>
     <div id="side-backdrop" class="hidden"></div>
+    </div>
+    <nav id="dock" class="dock">
+      <div id="dock-panel" class="dock-panel"></div>
+      <div id="dock-chips" class="dock-chips"></div>
+    </nav>
   </main>
 
   <div id="modal" class="modal hidden"></div>

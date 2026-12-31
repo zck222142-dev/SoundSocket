@@ -830,6 +830,41 @@ function noteEl(n, div) {
 }
 
 // ---------- Adding nodes: click a button, or drag it onto the canvas ----------
+// The pedals live in a bottom dock: category chips, each opening a row of pedals above them.
+const DOCK_CATS = [
+  ['common', 'Common', ['input', 'loopback', 'gate', 'eq', 'denoise', 'output', 'recorder', 'gain']],
+  ['sources', 'Sources', ['input', 'loopback', 'app', 'discord', 'soundboard']],
+  ['gate', 'Gate & noise', ['gate', 'denoise', 'echocancel', 'deesser']],
+  ['dynamics', 'Dynamics', ['compressor', 'limiter', 'leveler', 'ducker']],
+  ['effects', 'Effects', ['eq', 'stereo', 'delay', 'reverb', 'pitch', 'modulation', 'distortion', 'spectrum']],
+  ['routing', 'Routing', ['gain', 'switch', 'fader', 'output', 'recorder', 'replay', 'micsend']],
+  ['tools', 'Tools', ['note', 'group']],
+];
+let dockCat = null;
+function buildDock() {
+  const src = $('#pedal-src'), panel = $('#dock-panel'), chips = $('#dock-chips');
+  for (const [id, name, types] of DOCK_CATS) {
+    const body = el('div', { class: 'cat-body hidden', 'data-cat': id });
+    for (const t of types) {
+      const orig = src.querySelector(`.add[data-type="${t}"]`);
+      if (!orig) continue;
+      const copy = orig.cloneNode(true);
+      copy.removeAttribute('id'); // the original keeps the id; copies are for the dock
+      body.append(copy);
+    }
+    if (id === 'tools') body.append(src.querySelector('.help'));
+    panel.append(body);
+    chips.append(el('div', { class: 'chip', 'data-cat': id },
+      el('span', { class: 'chip-name', onclick: () => toggleDock(id) }, name),
+      el('button', { class: 'chip-arrow', title: `Show or hide ${name}`, onclick: () => toggleDock(id) }, '▲')));
+  }
+}
+function toggleDock(id) { dockCat = dockCat === id ? null : id; renderDock(); }
+function renderDock() {
+  $('#dock').classList.toggle('open', !!dockCat);
+  document.querySelectorAll('.cat-body').forEach(b => b.classList.toggle('hidden', b.dataset.cat !== dockCat));
+  document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.cat === dockCat));
+}
 function setupPalette() {
   document.querySelectorAll('.add').forEach(btn => {
     let dragged = false;
@@ -1256,6 +1291,7 @@ function renderSide() {
   // "In the middle" setting: the panel becomes a window over a dimmed board.
   $('#side').classList.toggle('popup', !!S.panelsInMiddle);
   $('#side-backdrop').classList.toggle('hidden', !S.panelsInMiddle);
+  $('#side').classList.toggle('wide', side.kind === 'settings');
   if (side.kind === 'fx') {
     const n = nodeById(side.id);
     if (!n) return closeSide();
@@ -1601,14 +1637,22 @@ function normCombo(s) {
   return [...mods, ...keys].join('+');
 }
 
-function renderSettings(body) {
+const SET_PAGES = [['general', 'General'], ['devices', 'Audio devices'], ['hotkeys', 'Hotkeys'], ['looks', 'Looks'], ['updates', 'Updates'], ['about', 'About']];
+let settingsPage = 'general';
+function renderSettings(root) {
+  // Each block goes to a page; `cur` is switched before each block below.
+  const pages = Object.fromEntries(SET_PAGES.map(([id]) => [id, el('div', {})]));
+  let cur = 'general';
+  const body = { append: (...n) => pages[cur].append(...n) };
   body.append(section('Canvas', null, null,
     check('Snap pedals to the grid when dragging', S, 'snapToGrid'),
     check('Open Edit and Settings in the middle of the screen (instead of on the right)', S, 'panelsInMiddle', renderSide)));
 
+  cur = 'hotkeys';
   body.append(midiSection());
   if (!midiInfo) refreshMidi(true);
 
+  cur = 'about';
   body.append(section('Share & setup', null, null,
     el('div', { class: 'note' }, 'Save your whole board (pedals, wires, presets, hotkeys) to a .soundsocket file, and load a friend\'s. Devices are matched by name; anything not found uses the default. Soundboard sounds aren\'t included.'),
     el('div', { class: 'list-row' },
@@ -1618,6 +1662,7 @@ function renderSettings(body) {
       if (confirm('Run the setup wizard? It replaces what\'s on your board now (you can undo with Ctrl+Z).')) showWizard();
     } }, '🧭 Run setup wizard again')));
 
+  cur = 'general';
   body.append(section('General', null, null,
     check('Start SoundSocket when I log in', S, 'autoStart'),
     check('…and keep the window closed (runs in the background)', S, 'startInBackground'),
@@ -1626,16 +1671,19 @@ function renderSettings(body) {
   const monSel = el('select', { onchange: e => { S.monitorDeviceId = e.target.value || null; save(); } },
     el('option', { value: '' }, 'System default'),
     ...D.outputs.map(d => el('option', { value: d.id, selected: d.id === S.monitorDeviceId }, d.name)));
+  cur = 'devices';
   body.append(section('Audio monitoring', S, 'monitorEnabled',
     el('div', { class: 'note' }, 'Lets you listen to any source (e.g. your own mic) in your headphones. Turn on "Monitor" on a node.'),
     el('div', { class: 'field wide' }, el('label', {}, 'Listen on'), monSel)));
 
+  cur = 'general';
   body.append(section('Recording', null, null,
     el('div', { class: 'field wide' }, el('label', {}, 'Save to'),
       el('input', { type: 'text', value: S.recordingsFolder || '', placeholder: P ? P.recordings : '',
         onchange: e => { S.recordingsFolder = e.target.value.trim() || null; save(); } })),
     el('button', { class: 'btn small', onclick: () => api('/recordings/open', 'POST') }, 'Open recordings folder')));
 
+  cur = 'hotkeys';
   // Hotkeys
   const hk = el('div', {});
   const targets = actionTargets;
@@ -1669,6 +1717,7 @@ function renderSettings(body) {
       el('button', { class: 'btn small', onclick: async () => toast((await api('/keypopup/test', 'POST')).message) }, 'Show me'))] : []),
     el('button', { class: 'btn small', onclick: () => { S.hotkeys.push({ keys: '', action: 'record', target: null }); save(); renderSide(); } }, '+ Add hotkey')));
 
+  cur = 'devices';
   // VB-Cable (Windows)
   if (D.isWindows) {
     body.append(section('VB-Cable', null, null,
@@ -1720,6 +1769,11 @@ function renderSettings(body) {
       el('div', { class: 'note' }, 'Windows needs a signed driver for brand-new devices, so SoundSocket uses VB-Cable (above) for that.')));
   }
 
+  cur = 'looks';
+  body.append(section('Looks', null, null,
+    el('div', { class: 'note' }, 'Each scene has its own look: Classic, Basic, Windows, Hardware, Techno, or Custom. "Set as global" in the scenes panel gives every scene the same look.'),
+    el('button', { class: 'btn small', onclick: () => openSide('scenes') }, 'Choose looks for scenes')));
+  cur = 'updates';
   // Updates
   const u = ST ? ST.update : {};
   body.append(section('Updates', null, null,
@@ -1731,6 +1785,7 @@ function renderSettings(body) {
       el('button', { class: 'btn small', onclick: checkForUpdates }, 'Check now'),
       u.available ? el('button', { class: 'btn small accent', onclick: applyUpdate }, `Update to ${u.latest}`) : null)));
 
+  cur = 'about';
   body.append(section('About', null, null,
     el('div', { class: 'note' }, ST ? `Audio system: ${ST.platform}` : ''),
     P ? el('div', { class: 'note' }, `Settings: ${P.settings}`) : null,
@@ -1742,6 +1797,10 @@ function renderSettings(body) {
       await api('/quit', 'POST');
       document.body.innerHTML = '<p style="padding:40px">SoundSocket has closed. You can close this window.</p>';
     } }, 'Quit SoundSocket')));
+
+  const nav = el('nav', { class: 'set-nav' }, ...SET_PAGES.map(([id, label]) =>
+    el('button', { class: id === settingsPage ? 'on' : '', onclick: () => { settingsPage = id; renderSide(); } }, label)));
+  root.append(el('div', { class: 'set-wrap' }, nav, el('div', { class: 'set-pane' }, pages[settingsPage])));
 }
 
 async function saveAndReloadDevices() {
@@ -1910,14 +1969,13 @@ function micsendName(n) {
   return 'Virtual mic';
 }
 function refreshMicsendButton() {
-  const b = $('#add-micsend');
-  if (!b) return;
+  const bs = [...document.querySelectorAll('.add[data-type="micsend"]')];
+  if (!bs.length) return;
   const title = D.isWindows ? (D.vbCableName || 'Virtual mic') : 'SoundSocket Discord Mic';
   const hint = D.isWindows
     ? (D.vbCableName ? 'VB-Cable: Discord picks "CABLE Output" as its mic' : 'Discord (or any app) hears this as a mic')
     : 'Discord picks "SoundSocket Discord Mic" as its mic';
-  b.innerHTML = '';
-  b.append(el('b', {}, '🔌 ' + title), el('small', {}, hint));
+  for (const b of bs) { b.innerHTML = ''; b.append(el('b', {}, '🔌 ' + title), el('small', {}, hint)); }
 }
 
 /** The mic plug-in is the backup option: shown only when switched on (or already installed somewhere). */
@@ -1962,7 +2020,7 @@ async function loadDevices() {
   D = await api('/devices');
   if (D.isWindows) await loadPlugin();
   // Don't grey these out silently: if app capture isn't possible, clicking explains why.
-  for (const b of [$('#add-app'), $('#add-discord')]) b.classList.toggle('unsupported', !D.supportsAppCapture);
+  for (const b of document.querySelectorAll('.add[data-type="app"], .add[data-type="discord"]')) b.classList.toggle('unsupported', !D.supportsAppCapture);
   refreshMicsendButton();
   checkCableDefaults();
   const sig = JSON.stringify(D) + JSON.stringify(PLUG.mics);
@@ -3274,6 +3332,7 @@ async function init() {
   if (renamed) save();
   renderNodes();
 
+  buildDock();
   setupPalette();
   $('#btn-restart').onclick = async () => { toast((await api('/engine/restart', 'POST')).message); setTimeout(pollState, 500); };
   $('#btn-record').onclick = async () => { toast((await api('/action', 'POST', { action: 'record' })).message); pollState(); };
