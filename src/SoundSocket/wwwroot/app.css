@@ -12,6 +12,8 @@
   --danger: #fc8181;
   --ok: #68d391;
   --radius: 10px;
+  --on-bg: #2b6cb0;   /* "on" buttons and toggles */
+  --on-line: #3182ce;
 }
 
 * { box-sizing: border-box; }
@@ -35,7 +37,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 
 .btn { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 .btn:hover { border-color: var(--accent); }
-.btn.accent { background: #2b6cb0; border-color: #3182ce; }
+.btn.accent { background: var(--on-bg); border-color: var(--on-line); }
 .btn.danger { color: var(--danger); }
 .btn.small { padding: 3px 8px; font-size: 12px; }
 #btn-record .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); margin-right: 4px; }
@@ -118,9 +120,9 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .node-row input[type=range] { flex: 1; width: auto; }
 .node-row .val { width: 50px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .toggle { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
-.toggle.on { background: #2c5282; border-color: var(--accent); }
-.toggle.mute.on { background: #742a2a; border-color: var(--danger); }
-.toggle.fx.on { background: #22543d; border-color: var(--ok); }
+.toggle.on { background: var(--on-bg); border-color: var(--accent); }
+.toggle.mute.on { background: color-mix(in srgb, var(--danger) 35%, var(--panel)); border-color: var(--danger); }
+.toggle.fx.on { background: color-mix(in srgb, var(--ok) 30%, var(--panel)); border-color: var(--ok); }
 .node-err { color: var(--danger); font-size: 12px; }
 .meter { height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
 .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ok) 70%, #ecc94b 85%, var(--danger)); transition: width 60ms linear; }
@@ -208,7 +210,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .paint-ctl { position: absolute; left: 14px; bottom: 14px; display: flex; gap: 6px; align-items: center; background: var(--panel);
   border: 1px solid var(--line); border-radius: 8px; padding: 4px; z-index: 5; cursor: default; }
 .paint-ctl button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; height: 28px; padding: 0 10px; cursor: pointer; }
-.paint-ctl button.on { background: #2c5282; border-color: var(--accent); }
+.paint-ctl button.on { background: var(--on-bg); border-color: var(--accent); }
 #paint-tools { display: flex; gap: 4px; align-items: center; }
 #paint-tools.hidden { display: none; }
 .swatch { width: 22px; height: 22px; min-width: 22px; padding: 0 !important; border-radius: 50% !important; border: 2px solid transparent !important; }
@@ -413,10 +415,10 @@ body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
 .echo-live.warn { color: #f6ad55; border-color: rgba(246,173,85,.4); }
 
 /* Looks (beta). Each scene picks one; "classic" is the default and has no overrides. */
-body[data-skin="basic"] { --bg: #15171a; --panel: #1d2024; --panel-2: #262a30; --line: #3a4048; --text: #e6e8eb; --muted: #8b929c; --src: #4fd1c5; --dst: #f6ad55; --accent: #9aa3ae; --danger: #e57373; --ok: #81c784; --radius: 4px; }
-body[data-skin="windows"] { --bg: #202020; --panel: #2b2b2b; --panel-2: #333333; --line: #444444; --text: #ffffff; --muted: #a0a0a0; --src: #60cdff; --dst: #ffb900; --accent: #60cdff; --danger: #ff99a4; --ok: #6ccb5f; --radius: 8px; }
-body[data-skin="hardware"] { --bg: #0e0e0e; --panel: #1b1b1b; --panel-2: #262626; --line: #3d3d3d; --text: #dcdcdc; --muted: #7a7a7a; --src: #9be15d; --dst: #ff9f43; --accent: #ff9f43; --danger: #ff5e5e; --ok: #9be15d; --radius: 3px; }
-body[data-skin="techno"] { --bg: #05060a; --panel: #0b0d16; --panel-2: #11142a; --line: #2a1f4d; --text: #e6f7ff; --muted: #6d7bb0; --src: #00ffd0; --dst: #ff2bd6; --accent: #00e5ff; --danger: #ff2d6f; --ok: #00ff9c; --radius: 2px; }
+body[data-skin="basic"] { --bg: #15171a; --panel: #1d2024; --panel-2: #262a30; --line: #3a4048; --text: #e6e8eb; --muted: #8b929c; --src: #4fd1c5; --dst: #f6ad55; --accent: #9aa3ae; --danger: #e57373; --ok: #81c784; --radius: 4px;  --on-bg: #3a4048; --on-line: #9aa3ae; }
+body[data-skin="windows"] { --bg: #202020; --panel: #2b2b2b; --panel-2: #333333; --line: #444444; --text: #ffffff; --muted: #a0a0a0; --src: #60cdff; --dst: #ffb900; --accent: #60cdff; --danger: #ff99a4; --ok: #6ccb5f; --radius: 8px;  --on-bg: #1a4d70; --on-line: #60cdff; }
+body[data-skin="hardware"] { --bg: #0e0e0e; --panel: #1b1b1b; --panel-2: #262626; --line: #3d3d3d; --text: #dcdcdc; --muted: #7a7a7a; --src: #9be15d; --dst: #ff9f43; --accent: #ff9f43; --danger: #ff5e5e; --ok: #9be15d; --radius: 3px;  --on-bg: #3a2a18; --on-line: #ff9f43; }
+body[data-skin="techno"] { --bg: #05060a; --panel: #0b0d16; --panel-2: #11142a; --line: #2a1f4d; --text: #e6f7ff; --muted: #6d7bb0; --src: #00ffd0; --dst: #ff2bd6; --accent: #00e5ff; --danger: #ff2d6f; --ok: #00ff9c; --radius: 2px;  --on-bg: #1a1040; --on-line: #00e5ff; }
 
 /* Custom look editor */
 .custom-editor { margin: 6px 0 4px; }
