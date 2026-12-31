@@ -43,6 +43,8 @@ public sealed class AppSettings
     public bool SetupDone { get; set; }
     /// <summary>How you chose to use SoundSocket on first run: "normal" (recommended) or "rack" (beta).</summary>
     public string Mode { get; set; } = "normal";
+    /// <summary>The look new scenes start with. "Set as global" changes it.</summary>
+    public string DefaultSkin { get; set; } = Skins.Classic;
 
     /// <summary>Tray menu / hotkey: silence every output at once.</summary>
     public bool MuteAll { get; set; }

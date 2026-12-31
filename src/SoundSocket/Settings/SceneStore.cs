@@ -17,6 +17,8 @@ public sealed class SceneFile
     /// <summary>Keybinds for this scene's pedals. Each scene has its own, so the same key can be used in two scenes.</summary>
     /// <summary>null means the file was saved before scenes had keybinds; the app fills it in from the old settings.</summary>
     public List<HotkeyBinding>? Hotkeys { get; set; }
+    /// <summary>The look for this scene (see Skins). Set with "Set as global" to copy it to every scene.</summary>
+    public string Skin { get; set; } = Skins.Classic;
 }
 
 public static class SceneStore
@@ -38,6 +40,7 @@ public static class SceneStore
                 var s = JsonSerializer.Deserialize<SceneFile>(File.ReadAllText(path), SettingsStore.Json);
                 if (s == null) continue;
                 s.Graph ??= GraphConfig.CreateDefault();
+                s.Skin = Skins.Clean(s.Skin);
                 result.Add(s);
             }
             catch (Exception e)
@@ -84,6 +87,7 @@ public static class SceneStore
             Name = "Scene 1",
             Graph = settings.Graph,
             Hotkeys = settings.Hotkeys,
+            Skin = Skins.Clean(settings.DefaultSkin),
         };
         Save(scene);
         Log.Info($"Moved the current setup into \"{scene.Name}\" ({Path.GetFileName(FileFor(scene.Id))}).");

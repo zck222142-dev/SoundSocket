@@ -1804,6 +1804,7 @@ let lastErrors = '', seenInstance = null, toldUpdateProblem = false;
 async function pollState() {
   try {
     ST = await api('/state');
+    document.body.dataset.skin = ST.skin || 'classic';
   } catch {
     $('#engine-pill').textContent = 'Not connected';
     $('#engine-pill').className = 'pill bad';
@@ -2332,10 +2333,23 @@ function renderTopbar() {
   $('#btn-redo').disabled = !hist.redo.length;
 }
 
+const LOOKS = [['classic', 'Classic'], ['basic', 'Basic'], ['windows', 'Windows'], ['hardware', 'Hardware'], ['techno', 'Techno']];
 function renderSceneList(body) {
   body.append(el('div', { class: 'note' }, 'Each scene is its own setup: its own pedals, wires and devices. Only the running scene processes audio.'));
+  body.append(el('div', { class: 'note' }, 'Looks are beta. Classic is the one you know; the others are still being tuned.'));
   (ST && ST.scenes || []).forEach(ws => {
     body.append(el('div', { class: 'section' },
+      el('div', { class: 'list-row' },
+        el('select', { title: 'Look for this scene', onchange: async e => {
+          const r = await api('/scene/skin', 'POST', { id: ws.id, skin: e.target.value, global: false });
+          toast(r.message);
+          pollState();
+        } }, ...LOOKS.map(([v, t]) => el('option', { value: v, selected: (ws.skin || 'classic') === v }, t))),
+        el('button', { class: 'btn small', title: 'Give every scene this look, and new scenes too', onclick: async () => {
+          const r = await api('/scene/skin', 'POST', { id: ws.id, skin: ws.skin || 'classic', global: true });
+          toast(r.message);
+          pollState();
+        } }, 'Set as global')),
       el('div', { class: 'list-row' },
         el('input', { type: 'text', value: ws.name, onchange: async e => {
           const r = await api('/scene/rename', 'POST', { id: ws.id, name: e.target.value });

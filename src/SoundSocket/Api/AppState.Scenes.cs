@@ -89,12 +89,38 @@ public sealed partial class AppState
         {
             Name = string.IsNullOrWhiteSpace(name) ? $"Scene {_workspaces.Count + 1}" : name.Trim(),
             Graph = new GraphConfig(),
+            Skin = Skins.Clean(_settings.DefaultSkin),
             Hotkeys = [],
         };
         try { SceneStore.Save(scene); }
         catch (Exception e) { return $"Couldn't make the scene: {e.Message}"; }
         lock (_lock) _workspaces.Add(scene);
         return SwitchWorkspace(scene.Id);
+    }
+
+    /// <summary>The look of the running scene.</summary>
+    public string CurrentSkin { get { lock (_lock) return _workspace?.Skin ?? Skins.Classic; } }
+
+    /// <summary>
+    /// Sets a scene's look. With global, every scene gets it and new scenes start with it too.
+    /// </summary>
+    public string SetSkin(string id, string? skin, bool global)
+    {
+        var look = Skins.Clean(skin);
+        lock (_lock)
+        {
+            var targets = global ? _workspaces.ToList() : _workspaces.Where(s => s.Id == id).ToList();
+            if (targets.Count == 0) return "That scene doesn't exist anymore.";
+            if (global) _settings.DefaultSkin = look;
+            foreach (var sc in targets)
+            {
+                sc.Skin = look;
+                try { SceneStore.Save(sc); }
+                catch (Exception e) { return $"Couldn't save the look: {e.Message}"; }
+            }
+            Revision++;
+            return global ? $"Every scene now uses {look}." : $"Look set to {look}.";
+        }
     }
 
     /// <summary>Renames a scene. The running scene is saved first, so nothing is lost.</summary>
@@ -144,3 +170,5 @@ public sealed record WorkspaceName(string? Name);
 public sealed record WorkspaceId(string? Id);
 
 public sealed record WorkspaceRename(string? Id, string? Name);
+
+public sealed record WorkspaceSkin(string? Id, string? Skin, bool Global);
