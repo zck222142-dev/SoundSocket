@@ -173,6 +173,7 @@ public sealed class SettingsStore
         s.Graph.Nodes ??= [];
         s.Graph.Links ??= [];
         s.Hotkeys ??= [];
+        s.Mode = s.Mode == "rack" ? "rack" : "normal";
         s.VirtualDevices ??= [];
         s.Midi ??= new MidiConfig();
         s.Midi.Mappings ??= [];
@@ -285,6 +286,10 @@ public sealed class SettingsStore
         s.Graph.Points.RemoveAll(p => !usedPoints.Contains(p.Id));
         return s;
     }
+
+    /// <summary>A board with nothing built on it yet: no wires, and only the mic and headphones.</summary>
+    public static bool LooksFresh(GraphConfig g) =>
+        g.Links.Count == 0 && g.Nodes.Count <= 2 && g.Nodes.All(n => n.Id is "mic" or "speakers");
 
     /// <summary>True when an action names a target (node, wire, scene, sound) that no longer exists.</summary>
     public static bool TargetGone(string? action, string? target, AppSettings s)

@@ -31,8 +31,11 @@ int actionIdx = Array.IndexOf(args, "--action");
 var store = new SettingsStore();
 var settings = store.Load();
 // Scenes: the first run copies the current setup into "Scene 1" (once). Nothing else changes yet.
+// Existing installs (an older version, a scene folder, or a board already built) never see the first-run screen.
+var existingInstall = Directory.Exists(SoundSocket.Settings.SceneStore.Dir) || !SoundSocket.Settings.SettingsStore.LooksFresh(settings.Graph);
 try { SoundSocket.Settings.SceneStore.MigrateIfNeeded(settings); }
 catch (Exception e) { Log.Warn($"Couldn't set up scenes: {e.Message}"); }
+if (existingInstall && !settings.SetupDone) { settings.SetupDone = true; store.Save(settings); }
 var url = $"http://127.0.0.1:{settings.Port}/";
 
 using (var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(1) })

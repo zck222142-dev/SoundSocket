@@ -2469,8 +2469,25 @@ function showWizard() {
       D.vbCablePackage ? el('button', { class: 'btn small accent', onclick: async () => { await installVbCable(); refreshVb(); } }, 'Install VB-Cable') : 'Get it from vb-cable.com.');
   };
   refreshVb();
+  // How you want to use SoundSocket. Normal is the one we recommend the first time. Rack is still in beta.
+  let mode = S.mode === 'rack' ? 'rack' : 'normal';
+  const modes = {
+    normal: { label: 'Normal (recommended)', text: 'One board of pedals. Start here: it is the simplest way to send audio around your PC.' },
+    rack: { label: 'Rack (Beta)', text: 'Chains of logic: triggers, timers and gates that control your pedals. Still in beta, so expect rough edges.' },
+  };
+  const tabs = el('div', { class: 'list-row' });
+  const modeText = el('div', { class: 'note' });
+  const drawModes = () => {
+    tabs.innerHTML = '';
+    for (const k of ['normal', 'rack'])
+      tabs.append(el('button', { class: `btn small ${mode === k ? 'accent' : ''}`, title: modes[k].text,
+        onclick: () => { mode = k; drawModes(); } }, modes[k].label));
+    modeText.textContent = modes[mode].text;
+  };
+  drawModes();
   const close = () => { m.classList.add('hidden'); m.innerHTML = ''; };
   const finish = build => {
+    S.mode = mode;
     if (build) buildFromWizard({ mic: mic.value || null, head: head.value || null, cleanup: cleanup.checked, discord: discord.checked, hear: hear.checked, soundboard: sb.checked });
     S.setupDone = true;
     save();
@@ -2480,6 +2497,7 @@ function showWizard() {
   m.append(el('div', { class: 'modal-card' },
     el('h2', {}, '👋 Welcome to SoundSocket'),
     el('p', { class: 'muted' }, 'Answer a few questions and SoundSocket builds your board. You can change everything afterwards.'),
+    el('div', { class: 'field wide' }, el('label', {}, 'How do you want to use SoundSocket?'), tabs, modeText),
     el('div', { class: 'field wide' }, el('label', {}, '🎤 Your microphone'), mic),
     el('div', { class: 'field wide' }, el('label', {}, '🎧 Your headphones'), head),
     el('label', { class: 'check' }, cleanup, 'Clean up my mic (removes background noise, cuts it when I\'m not talking)'),
