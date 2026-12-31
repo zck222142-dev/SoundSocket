@@ -198,16 +198,6 @@ public sealed partial class AppState : IDisposable
                 return Engine.PlayReplay(rpNode.Id, null);
             }
 
-            case HotkeyActions.Scene:
-            {
-                var st = Settings;
-                var scene = st.Scenes.FirstOrDefault(x => x.Id == target);
-                if (scene == null) return "That preset doesn't exist anymore.";
-                var id = scene.Id;
-                ApplyAction(st, x => { var sc = x.Scenes.FirstOrDefault(y => y.Id == id) ?? scene; sc.ApplyTo(x.Graph); x.ActiveScene = id; });
-                return $"Preset: {scene.Name}";
-            }
-
             case HotkeyActions.Clip:
             {
                 var parts = (target ?? "").Split('/', 2);

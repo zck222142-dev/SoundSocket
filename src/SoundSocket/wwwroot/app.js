@@ -210,7 +210,7 @@ const ACTIONS = {
   stopreplay: 'Stop instant replay playing',
 };
 // Hotkey actions that need something picked (a node, wire, scene or sound)
-const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown', 'ptt', 'ptm', 'scene', 'clip', 'stopclips', 'replay', 'playreplay', 'stopreplay'];
+const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown', 'ptt', 'ptm', 'clip', 'stopclips', 'replay', 'playreplay', 'stopreplay'];
 // Switch pedal modes, and the hotkey action each one uses
 const SWITCH_MODES = { toggle: 'Press to switch on/off', 'hold-talk': 'Push-to-talk (hold the key to talk)', 'hold-mute': 'Push-to-mute (hold the key to go silent)', flipflop: 'Flip/flop (swaps Out 1 ↔ Out 2)' };
 const SWITCH_ACTION = { toggle: 'switch', 'hold-talk': 'ptt', 'hold-mute': 'ptm', flipflop: 'switch' };
@@ -1266,9 +1266,6 @@ function renderSide() {
     if (!l) return closeSide();
     $('#side-title').textContent = 'Wire';
     renderLink(body, l);
-  } else if (side.kind === 'scenes') {
-    $('#side-title').textContent = 'Presets';
-    renderScenes(body);
   } else {
     $('#side-title').textContent = 'Settings';
     renderSettings(body);
@@ -2000,7 +1997,6 @@ function actionTargets(action) {
   const named = list => list.map(n => ({ id: n.id, name: n.name }));
   const wires = () => S.graph.links.map(l => ({ id: l.id, name: `${(nodeById(l.from) || {}).name} → ${(nodeById(l.to) || {}).name}` }));
   switch (action) {
-    case 'scene': return (S.scenes || []).map(sc => ({ id: sc.id, name: sc.name }));
     case 'clip': return S.graph.nodes.filter(n => n.type === 'soundboard').flatMap(n => (n.clips || []).map(c => ({ id: `${n.id}/${c.id}`, name: `${n.name}: ${c.name}` })));
     case 'stopclips': return named(S.graph.nodes.filter(n => n.type === 'soundboard'));
     case 'replay': case 'playreplay': case 'stopreplay': return named(S.graph.nodes.filter(n => n.type === 'replay'));
@@ -2303,20 +2299,6 @@ async function fileToWav(file) {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-// ---------- Scenes ----------
-
-/** Snapshot of volumes, mutes, bypasses, switches and sliders (same as the server's SceneConfig.Capture). */
-function captureScene(name, id) {
-  const nodes = {}, links = {};
-  for (const n of S.graph.nodes) {
-    if (isDecoration(n.type)) continue;
-    nodes[n.id] = { gainDb: n.gainDb, muted: n.muted, bypass: n.bypass, monitor: n.monitor,
-      switchOn: n.type === 'switch' ? n.fx.switch.on : null, faderLevel: n.type === 'fader' ? n.fx.fader.level : null };
-  }
-  for (const l of S.graph.links) links[l.id] = { gainDb: l.gainDb, muted: l.muted };
-  return { id: id || uid(), name, nodes, links };
-}
-
 function renderTopbar() {
   if (!S) return;
   const bar = $('#scenes');
@@ -2343,28 +2325,6 @@ function renderTopbar() {
   m.textContent = S.muteAll ? '🔇 Unmute' : '🔇 Mute all';
   $('#btn-undo').disabled = !hist.undo.length && !hist.timer;
   $('#btn-redo').disabled = !hist.redo.length;
-}
-
-function renderScenes(body) {
-  body.append(el('div', { class: 'note' }, 'A preset remembers every volume, mute, bypass, Switch and Slider. Switching presets puts them back. Pedals and wires you add later aren\'t touched.'));
-  (S.scenes || []).forEach((sc, i) => {
-    body.append(el('div', { class: 'section' },
-      el('div', { class: 'list-row' },
-        el('input', { type: 'text', value: sc.name, onchange: e => { sc.name = e.target.value.trim() || sc.name; save(); renderTopbar(); } }),
-        el('button', { class: 'icon-btn', title: 'Delete preset', onclick: () => {
-          if (!confirm(`Delete preset "${sc.name}"?`)) return;
-          S.scenes.splice(i, 1);
-          S.hotkeys = S.hotkeys.filter(h => !(h.action === 'scene' && h.target === sc.id));
-          if (S.activeScene === sc.id) S.activeScene = null;
-          save(); renderTopbar(); renderSide();
-        } }, '✕')),
-      el('div', { class: 'list-row' },
-        el('button', { class: 'btn small', onclick: async () => { toast((await api('/action', 'POST', { action: 'scene', target: sc.id })).message); pollState(); } }, 'Switch to it'),
-        el('button', { class: 'btn small', title: 'Replace this preset with how things are set right now', onclick: () => {
-          S.scenes[i] = captureScene(sc.name, sc.id); S.activeScene = sc.id; save(); renderTopbar(); toast(`Updated "${sc.name}".`);
-        } }, 'Update to now')),
-      hotkeyField('Hotkey', 'scene', null, sc.id, sc.name)));
-  });
 }
 
 // ---------- Undo / redo ----------
@@ -2416,7 +2376,7 @@ function exportSetup() {
     if (d) n.deviceName = d.name.replace(/^Plug-in on: /, '').replace(/  ✓$/, '');
     if (n.type === 'soundboard') n.clips = []; // the sound files stay on this PC
   }
-  const file = { soundsocket: 1, version: ST ? ST.version : '', graph, scenes: S.scenes || [],
+  const file = { soundsocket: 1, version: ST ? ST.version : '', graph,
     hotkeys: S.hotkeys.filter(h => h.action !== 'clip') };
   const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })), download: 'my-setup.soundsocket' });
   document.body.append(a); a.click(); a.remove();
@@ -2447,8 +2407,6 @@ function importSetup() {
     if (hist.timer) historyCommit();
     hist.undo.push(JSON.stringify(S.graph)); hist.redo = [];
     S.graph = data.graph;
-    S.scenes = Array.isArray(data.scenes) ? data.scenes : [];
-    S.activeScene = null;
     if (Array.isArray(data.hotkeys)) S.hotkeys = data.hotkeys;
     hist.base = JSON.stringify(S.graph);
     save(); renderNodes(); closeSide(); setTimeout(fitView, 50);

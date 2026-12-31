@@ -174,7 +174,6 @@ public sealed class SettingsStore
         s.Graph.Links ??= [];
         s.Hotkeys ??= [];
         s.VirtualDevices ??= [];
-        s.Scenes ??= [];
         s.Midi ??= new MidiConfig();
         s.Midi.Mappings ??= [];
         s.Midi.Mappings.RemoveAll(m => m == null);
@@ -189,16 +188,10 @@ public sealed class SettingsStore
         s.Graph.Nodes.RemoveAll(n => n == null || string.IsNullOrWhiteSpace(n.Type));
         s.Graph.Links.RemoveAll(l => l == null || string.IsNullOrEmpty(l.From) || string.IsNullOrEmpty(l.To));
         s.Hotkeys.RemoveAll(h => h == null);
-        s.Scenes.RemoveAll(sc => sc == null);
         foreach (var n in s.Graph.Nodes) if (string.IsNullOrWhiteSpace(n.Id)) n.Id = Guid.NewGuid().ToString("n")[..8];
         var linkIds = new HashSet<string>();
         foreach (var l in s.Graph.Links)
             if (string.IsNullOrWhiteSpace(l.Id) || !linkIds.Add(l.Id)) { l.Id = Guid.NewGuid().ToString("n")[..8]; linkIds.Add(l.Id); }
-        var sceneIds = new HashSet<string>();
-        foreach (var sc in s.Scenes)
-            if (string.IsNullOrWhiteSpace(sc.Id) || !sceneIds.Add(sc.Id)) { sc.Id = Guid.NewGuid().ToString("n")[..8]; sceneIds.Add(sc.Id); }
-        foreach (var sc in s.Scenes) { sc.Nodes ??= []; sc.Links ??= []; sc.Name ??= "Scene"; }
-        if (s.ActiveScene != null && s.Scenes.All(sc => sc.Id != s.ActiveScene)) s.ActiveScene = null;
         foreach (var n in s.Graph.Nodes)
         {
             n.Fx ??= new FxConfig();
@@ -301,7 +294,6 @@ public sealed class SettingsStore
         return action switch
         {
             HotkeyActions.ToggleLink => !s.Graph.Links.Any(l => l.Id == target),
-            HotkeyActions.Scene => !s.Scenes.Any(sc => sc.Id == target),
             HotkeyActions.Clip => target.Split('/') is not [var board, var clip]
                 || !s.Graph.Nodes.Any(n => n.Id == board && (n.Clips?.Any(c => c.Id == clip) ?? false)),
             HotkeyActions.Restart or HotkeyActions.Record or HotkeyActions.MuteAll => false,

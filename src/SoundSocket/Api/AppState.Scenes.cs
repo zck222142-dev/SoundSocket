@@ -28,7 +28,7 @@ public sealed partial class AppState
             if (_workspaces.Count == 0)
             {
                 // Only if the first-run copy failed. Keep the setup the app already has.
-                var first = new SceneFile { Name = "Scene 1", Graph = _settings.Graph, Presets = _settings.Scenes, ActivePreset = _settings.ActiveScene };
+                var first = new SceneFile { Name = "Scene 1", Graph = _settings.Graph };
                 SceneStore.Save(first);
                 _workspaces = [first];
             }
@@ -43,8 +43,6 @@ public sealed partial class AppState
         _workspace = scene;
         _settings.CurrentScene = scene.Id;
         _settings.Graph = scene.Graph;
-        _settings.Scenes = scene.Presets;
-        _settings.ActiveScene = scene.ActivePreset;
         Revision++;
     }
 
@@ -53,8 +51,6 @@ public sealed partial class AppState
     {
         if (_workspace == null) return;
         _workspace.Graph = _settings.Graph;
-        _workspace.Presets = _settings.Scenes;
-        _workspace.ActivePreset = _settings.ActiveScene;
         try { SceneStore.Save(_workspace); }
         catch (Exception e) { Log.Error($"Couldn't save scene \"{_workspace.Name}\": {e.Message}"); }
     }

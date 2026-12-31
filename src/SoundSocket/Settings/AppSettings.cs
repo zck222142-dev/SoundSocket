@@ -33,9 +33,6 @@ public sealed class AppSettings
     /// <summary>Windows: show the mic plug-in (the backup to VB-Cable) in Settings and node choices.</summary>
     public bool MicPluginEnabled { get; set; }
 
-    /// <summary>Saved scenes (volumes, mutes, pedal on/offs) you can switch between.</summary>
-    public List<SceneConfig> Scenes { get; set; } = [];
-    public string? ActiveScene { get; set; }
     /// <summary>The scene that is running now (its file in the scenes folder).</summary>
     public string? CurrentScene { get; set; }
 
@@ -526,7 +523,6 @@ public static class HotkeyActions
     public const string FaderDown = "faderdown";    // target = slider pedal
     public const string PushToTalk = "ptt";         // hold: target = switch pedal (held = on)
     public const string PushToMute = "ptm";         // hold: target = switch pedal (held = off)
-    public const string Scene = "scene";            // target = scene id
     public const string Clip = "clip";              // target = "soundboardNodeId/clipId"
     public const string StopClips = "stopclips";    // target = soundboard node id
     public const string MuteAll = "muteall";        // silence every output
@@ -599,63 +595,3 @@ public sealed class ClipConfig
     public double VolumeDb { get; set; }
 }
 
-/// <summary>A snapshot of the "live" settings: switching scenes never rewires anything.</summary>
-public sealed class SceneConfig
-{
-    public string Id { get; set; } = Guid.NewGuid().ToString("n")[..8];
-    public string Name { get; set; } = "Scene";
-    public Dictionary<string, NodeState> Nodes { get; set; } = [];
-    public Dictionary<string, LinkState> Links { get; set; } = [];
-
-    public static SceneConfig Capture(string name, GraphConfig g) => new()
-    {
-        Name = name,
-        Nodes = g.Nodes.Where(n => !NodeTypes.IsDecoration(n.Type)).ToDictionary(n => n.Id, n => new NodeState
-        {
-            GainDb = n.GainDb,
-            Muted = n.Muted,
-            Bypass = n.Bypass,
-            Monitor = n.Monitor,
-            SwitchOn = n.Type == NodeTypes.Switch ? n.Fx.Switch.On : null,
-            FaderLevel = n.Type == NodeTypes.Fader ? n.Fx.Fader.Level : null,
-        }),
-        Links = g.Links.ToDictionary(l => l.Id, l => new LinkState { GainDb = l.GainDb, Muted = l.Muted }),
-    };
-
-    /// <summary>Puts the saved values back. Nodes/wires added after the scene was saved are left as they are.</summary>
-    public void ApplyTo(GraphConfig g)
-    {
-        foreach (var n in g.Nodes)
-        {
-            if (!Nodes.TryGetValue(n.Id, out var st)) continue;
-            n.GainDb = st.GainDb;
-            n.Muted = st.Muted;
-            n.Bypass = st.Bypass;
-            n.Monitor = st.Monitor;
-            if (st.SwitchOn is bool on) n.Fx.Switch.On = on;
-            if (st.FaderLevel is double lv) { n.Fx.Fader.Level = lv; if (lv > 0.001) n.Fx.Fader.LastLevel = lv; }
-        }
-        foreach (var l in g.Links)
-        {
-            if (!Links.TryGetValue(l.Id, out var st)) continue;
-            l.GainDb = st.GainDb;
-            l.Muted = st.Muted;
-        }
-    }
-}
-
-public sealed class NodeState
-{
-    public double GainDb { get; set; }
-    public bool Muted { get; set; }
-    public bool Bypass { get; set; }
-    public bool Monitor { get; set; }
-    public bool? SwitchOn { get; set; }
-    public double? FaderLevel { get; set; }
-}
-
-public sealed class LinkState
-{
-    public double GainDb { get; set; }
-    public bool Muted { get; set; }
-}
