@@ -1289,8 +1289,10 @@ function renderSide() {
   body.innerHTML = '';
   $('#side').classList.remove('hidden');
   // "In the middle" setting: the panel becomes a window over a dimmed board.
-  $('#side').classList.toggle('popup', !!S.panelsInMiddle);
-  $('#side-backdrop').classList.toggle('hidden', !S.panelsInMiddle);
+  // Settings always opens in the middle; other panels follow the "middle" option.
+  const middle = !!S.panelsInMiddle || side.kind === 'settings';
+  $('#side').classList.toggle('popup', middle);
+  $('#side-backdrop').classList.toggle('hidden', !middle);
   $('#side').classList.toggle('wide', side.kind === 'settings');
   if (side.kind === 'fx') {
     const n = nodeById(side.id);
@@ -1646,7 +1648,7 @@ function renderSettings(root) {
   const body = { append: (...n) => pages[cur].append(...n) };
   body.append(section('Canvas', null, null,
     check('Snap pedals to the grid when dragging', S, 'snapToGrid'),
-    check('Open Edit and Settings in the middle of the screen (instead of on the right)', S, 'panelsInMiddle', renderSide)));
+    check('Open Edit panels in the middle of the screen (instead of on the right)', S, 'panelsInMiddle', renderSide)));
 
   cur = 'hotkeys';
   body.append(midiSection());
