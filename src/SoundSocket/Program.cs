@@ -72,7 +72,8 @@ using (var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(1) })
             bool older = updated || theirs == null || theirs < SoundSocket.Update.Updater.CurrentVersion;
             if (!older)
             {
-                if (!background) BrowserLauncher.Open(url);
+                // Already running: this copy just shows a window onto it, until that window is closed.
+                if (!background) WebShell.RunViewer(url);
                 return 0;
             }
             Log.Info($"An older SoundSocket ({running ?? "unknown version"}) is still running. Closing it.");
@@ -141,15 +142,16 @@ app.Lifetime.ApplicationStarted.Register(() =>
     try { state.Start(); }
     catch (Exception e) { Log.Error($"Engine failed to start: {e}"); }
 
-    // After an update the old window reloads itself, so don't open a second one.
-    if (!background && !updated) BrowserLauncher.Open(url);
+    // The window belongs to this process, so after an update the old window has already closed
+    // and the new one opens its own.
+    if (!background) WebShell.OpenWindow(url);
 
     if (OperatingSystem.IsWindows())
     {
         try
         {
             tray = new SoundSocket.Platform.TrayIcon(new(
-                Open: () => BrowserLauncher.Open(url),
+                Open: () => WebShell.OpenWindow(url),
                 ToggleMuteAll: () => state.RunAction(HotkeyActions.MuteAll, null),
                 IsMuted: () => state.Settings.MuteAll,
                 RestartEngine: () => state.RestartEngine(),
@@ -167,6 +169,7 @@ app.Lifetime.ApplicationStopping.Register(() =>
 {
     Log.Info("Shutting down.");
     tray?.Dispose();
+    WebShell.Close();
     // Safety net: if anything hangs while closing, end the process anyway so updates can replace the files.
     // (Kill, not Environment.Exit: Exit waits for this same shutdown and can hang with it.)
     new Thread(() => { Thread.Sleep(8000); Log.Warn("Shutdown took too long; forcing exit."); System.Diagnostics.Process.GetCurrentProcess().Kill(); })
