@@ -24,6 +24,8 @@ public static class Endpoints
             instance = Instance,          // changes every time SoundSocket starts: open windows reload
             updateProblem = SoundSocket.Update.Updater.UpdateProblem,
             revision = state.Revision,
+            scenes = state.Workspaces.Select(s => new { id = s.Id, name = s.Name }),
+            currentScene = state.CurrentWorkspaceId,
             platform = state.Backend.Name,
             engine = new
             {
@@ -139,6 +141,10 @@ public static class Endpoints
         api.MapPost("/engine/restart", () => Results.Json(new { message = state.RunAction(HotkeyActions.Restart, null) }));
 
         api.MapPost("/action", (ActionRequest r) => Results.Json(new { message = state.RunAction(r.Action, r.Target) }));
+
+        // Scenes: each one is its own setup. Switching or making a new one changes only what runs.
+        api.MapPost("/scene/switch", (WorkspaceId r) => Results.Json(new { message = state.SwitchWorkspace(r.Id ?? "") }));
+        api.MapPost("/scene/new", (WorkspaceName r) => Results.Json(new { message = state.CreateWorkspace(r.Name) }));
 
         // Settings → Hotkeys "Show me": shows the keybind pop-up once.
         api.MapPost("/keypopup/test", () =>

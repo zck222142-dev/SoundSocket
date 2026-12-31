@@ -7,7 +7,7 @@ using SoundSocket.Update;
 namespace SoundSocket.Api;
 
 /// <summary>Holds the current settings and ties the engine, hotkeys and auto start together.</summary>
-public sealed class AppState : IDisposable
+public sealed partial class AppState : IDisposable
 {
     private readonly object _lock = new();
     private readonly SettingsStore _store;
@@ -49,6 +49,7 @@ public sealed class AppState : IDisposable
 
     public void Start()
     {
+        LoadWorkspace();
         RelinkDevices(starting: true);
         lock (_lock)
         {
@@ -105,6 +106,7 @@ public sealed class AppState : IDisposable
             try { _saveLater.Change(Timeout.Infinite, Timeout.Infinite); } catch (ObjectDisposedException) { }
             try { _store.Save(_settings); }
             catch (Exception e) { Log.Error($"Couldn't save settings: {e.Message}"); } // keep going: the audio still updates
+            SyncWorkspace();
         }
     }
 

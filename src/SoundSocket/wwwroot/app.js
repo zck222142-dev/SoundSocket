@@ -2322,6 +2322,23 @@ function renderTopbar() {
   if (!S) return;
   const bar = $('#scenes');
   bar.innerHTML = '';
+  // Scenes: each one is a whole setup. Only the one shown as running processes audio.
+  for (const ws of (ST && ST.scenes) || []) {
+    const running = ST.currentScene === ws.id;
+    bar.append(el('button', { class: `scene scene-main ${running ? 'on' : ''}`, title: running ? `${ws.name} (running)` : `Run ${ws.name} instead`, onclick: async () => {
+      if (running) return;
+      const r = await api('/scene/switch', 'POST', { id: ws.id });
+      toast(r.message);
+      pollState();
+    } }, ws.name));
+  }
+  bar.append(el('button', { class: 'scene add', title: 'Make a new, empty scene. Other scenes are not changed.', onclick: async () => {
+    const name = prompt('Name the new scene (e.g. Gaming, Streaming)', `Scene ${((ST && ST.scenes) || []).length + 1}`);
+    if (name === null) return;
+    const r = await api('/scene/new', 'POST', { name: name.trim() });
+    toast(r.message);
+    pollState();
+  } }, '＋ Scene'));
   for (const sc of S.scenes || [])
     bar.append(el('button', { class: `scene ${S.activeScene === sc.id ? 'on' : ''}`, title: `Switch to "${sc.name}"`, onclick: async () => {
       const r = await api('/action', 'POST', { action: 'scene', target: sc.id });

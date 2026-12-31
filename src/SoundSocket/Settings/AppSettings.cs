@@ -36,6 +36,8 @@ public sealed class AppSettings
     /// <summary>Saved scenes (volumes, mutes, pedal on/offs) you can switch between.</summary>
     public List<SceneConfig> Scenes { get; set; } = [];
     public string? ActiveScene { get; set; }
+    /// <summary>The scene that is running now (its file in the scenes folder).</summary>
+    public string? CurrentScene { get; set; }
 
     /// <summary>A MIDI controller (knobs, faders, pads) mapped to volumes and actions.</summary>
     public MidiConfig Midi { get; set; } = new();
