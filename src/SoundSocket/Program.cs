@@ -30,6 +30,9 @@ int actionIdx = Array.IndexOf(args, "--action");
 
 var store = new SettingsStore();
 var settings = store.Load();
+// Scenes: the first run copies the current setup into "Scene 1" (once). Nothing else changes yet.
+try { SoundSocket.Settings.SceneStore.MigrateIfNeeded(settings); }
+catch (Exception e) { Log.Warn($"Couldn't set up scenes: {e.Message}"); }
 var url = $"http://127.0.0.1:{settings.Port}/";
 
 using (var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(1) })
