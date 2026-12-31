@@ -1,4 +1,7 @@
 #if WINDOWS_SHELL
+// Windows Forms adds its own Timer to every file. Name the one the app means, everywhere on Windows.
+global using Timer = System.Threading.Timer;
+
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
