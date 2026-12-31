@@ -202,7 +202,6 @@ const ACTIONS = {
   link:    'Mute/unmute a wire',
   ptt:     'Push-to-talk (hold) on a Switch',
   ptm:     'Push-to-mute (hold) on a Switch',
-  scene:   'Switch to a preset',
   clip:    'Play a soundboard sound',
   stopclips: 'Stop a soundboard',
   muteall: 'Mute all / unmute all',
@@ -2339,23 +2338,6 @@ function renderTopbar() {
     toast(r.message);
     pollState();
   } }, '＋ Scene'));
-  for (const sc of S.scenes || [])
-    bar.append(el('button', { class: `scene ${S.activeScene === sc.id ? 'on' : ''}`, title: `Switch to "${sc.name}"`, onclick: async () => {
-      const r = await api('/action', 'POST', { action: 'scene', target: sc.id });
-      toast(r.message);
-      pollState();
-    } }, sc.name));
-  bar.append(el('button', { class: 'scene add', title: 'Save how everything is set right now as a preset', onclick: () => {
-    const name = prompt('Name this preset (e.g. Gaming, Streaming, Quiet)', `Preset ${(S.scenes || []).length + 1}`);
-    if (!name || !name.trim()) return;
-    const sc = captureScene(name.trim());
-    (S.scenes || (S.scenes = [])).push(sc);
-    S.activeScene = sc.id;
-    save(); renderTopbar();
-    toast(`Saved preset "${sc.name}". Change things, then save another one.`);
-  } }, '＋ Preset'));
-  if ((S.scenes || []).length)
-    bar.append(el('button', { class: 'scene', title: 'Rename, update, delete presets and give them hotkeys', onclick: () => side && side.kind === 'scenes' ? closeSide() : openSide('scenes') }, '⋯'));
   const m = $('#btn-muteall');
   m.classList.toggle('on', !!S.muteAll);
   m.textContent = S.muteAll ? '🔇 Unmute' : '🔇 Mute all';
