@@ -14,6 +14,8 @@ public sealed class SceneFile
     public string Id { get; set; } = Guid.NewGuid().ToString("n")[..8];
     public string Name { get; set; } = "Scene 1";
     public GraphConfig Graph { get; set; } = GraphConfig.CreateDefault();
+    /// <summary>Keybinds for this scene's pedals. Each scene has its own, so the same key can be used in two scenes.</summary>
+    public List<HotkeyBinding> Hotkeys { get; set; } = [];
 }
 
 public static class SceneStore
@@ -35,6 +37,7 @@ public static class SceneStore
                 var s = JsonSerializer.Deserialize<SceneFile>(File.ReadAllText(path), SettingsStore.Json);
                 if (s == null) continue;
                 s.Graph ??= GraphConfig.CreateDefault();
+                s.Hotkeys ??= [];
                 result.Add(s);
             }
             catch (Exception e)
@@ -80,6 +83,7 @@ public static class SceneStore
         {
             Name = "Scene 1",
             Graph = settings.Graph,
+            Hotkeys = settings.Hotkeys,
         };
         Save(scene);
         Log.Info($"Moved the current setup into \"{scene.Name}\" ({Path.GetFileName(FileFor(scene.Id))}).");

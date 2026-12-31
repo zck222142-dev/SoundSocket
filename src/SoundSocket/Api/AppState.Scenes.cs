@@ -28,7 +28,7 @@ public sealed partial class AppState
             if (_workspaces.Count == 0)
             {
                 // Only if the first-run copy failed. Keep the setup the app already has.
-                var first = new SceneFile { Name = "Scene 1", Graph = _settings.Graph };
+                var first = new SceneFile { Name = "Scene 1", Graph = _settings.Graph, Hotkeys = _settings.Hotkeys };
                 SceneStore.Save(first);
                 _workspaces = [first];
             }
@@ -43,6 +43,9 @@ public sealed partial class AppState
         _workspace = scene;
         _settings.CurrentScene = scene.Id;
         _settings.Graph = scene.Graph;
+        // Keybinds that point at pedals in another scene are dropped here, not in the other scene.
+        scene.Hotkeys.RemoveAll(h => h == null || SettingsStore.TargetGone(h.Action, h.Target, _settings));
+        _settings.Hotkeys = scene.Hotkeys;
         Revision++;
     }
 
@@ -51,6 +54,7 @@ public sealed partial class AppState
     {
         if (_workspace == null) return;
         _workspace.Graph = _settings.Graph;
+        _workspace.Hotkeys = _settings.Hotkeys;
         try { SceneStore.Save(_workspace); }
         catch (Exception e) { Log.Error($"Couldn't save scene \"{_workspace.Name}\": {e.Message}"); }
     }
@@ -68,6 +72,7 @@ public sealed partial class AppState
         }
         SaveNow();
         RestartEngine();
+        lock (_lock) HotkeyProblems = Hotkeys.Apply(_settings.Hotkeys).ToList();
         Log.Info($"Switched to scene \"{_workspace?.Name}\".");
         return $"Scene: {_workspace?.Name}";
     }
