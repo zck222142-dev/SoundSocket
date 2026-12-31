@@ -658,31 +658,6 @@ public class BigUpdateTests
     }
 
     [TestMethod]
-    public void ScenesPutSettingsBack()
-    {
-        var s = new AppSettings();
-        s.Graph.Nodes.Add(new NodeConfig { Id = "sw", Type = NodeTypes.Switch });
-        s.Graph.Links.Add(new LinkConfig { Id = "w", From = "mic", To = "speakers", GainDb = -3 });
-        SettingsStore.Normalize(s);
-        var mic = s.Graph.Nodes.First(n => n.Id == "mic");
-        mic.GainDb = -6;
-        var scene = SceneConfig.Capture("Gaming", s.Graph);
-
-        mic.GainDb = 0; mic.Muted = true;
-        s.Graph.Nodes.First(n => n.Id == "sw").Fx.Switch.On = false;
-        s.Graph.Links[0].GainDb = 0; s.Graph.Links[0].Muted = true;
-        s.Graph.Nodes.Add(new NodeConfig { Id = "later", Type = NodeTypes.Gain, GainDb = 5 });
-
-        scene.ApplyTo(s.Graph);
-        Assert.AreEqual(-6, mic.GainDb);
-        Assert.IsFalse(mic.Muted);
-        Assert.IsTrue(s.Graph.Nodes.First(n => n.Id == "sw").Fx.Switch.On);
-        Assert.AreEqual(-3, s.Graph.Links[0].GainDb);
-        Assert.IsFalse(s.Graph.Links[0].Muted);
-        Assert.AreEqual(5, s.Graph.Nodes.First(n => n.Id == "later").GainDb); // added after the scene: untouched
-    }
-
-    [TestMethod]
     public void SoundFilesDecode()
     {
         var mono = SoundStore.Decode(Wav([16384, -16384, 0], 1));
@@ -1022,13 +997,10 @@ public class BugScrubTests
         s.Graph.Links.Add(new LinkConfig { Id = "same", From = "mic", To = "speakers" });
         s.Graph.Nodes.Add(new NodeConfig { Id = "out2", Type = NodeTypes.Output });
         s.Graph.Links.Add(new LinkConfig { Id = "same", From = "mic", To = "out2" });
-        s.Scenes.Add(new SceneConfig { Id = "x" });
-        s.Scenes.Add(new SceneConfig { Id = "x" });
         SettingsStore.Normalize(s);
         Assert.IsTrue(s.Graph.Nodes.All(n => !string.IsNullOrEmpty(n.Id)));
         Assert.AreEqual(s.Graph.Links.Count, s.Graph.Links.Select(l => l.Id).Distinct().Count());
-        Assert.AreEqual(2, s.Scenes.Select(x => x.Id).Distinct().Count());
-        _ = SceneConfig.Capture("ok", s.Graph); // used to crash on duplicate wire ids
+        // (duplicate wire ids used to crash on the old snapshots; the check above covers the wires)
     }
 
     [TestMethod]
@@ -1452,7 +1424,6 @@ public class LeftoverHotkeyTests
         var s = new AppSettings();
         s.Graph.Nodes.Add(new NodeConfig { Id = "sb", Type = NodeTypes.Soundboard, Clips = [new ClipConfig { Id = "c1" }] });
         s.Graph.Links.Add(new LinkConfig { Id = "w1", From = "mic", To = "speakers" });
-        s.Scenes.Add(new SceneConfig { Id = "sc1", Name = "A" });
         s.Hotkeys =
         [
             new() { Keys = "F1", Action = HotkeyActions.ToggleMute, Target = "mic" },        // keep
@@ -1461,7 +1432,6 @@ public class LeftoverHotkeyTests
             new() { Keys = "F4", Action = HotkeyActions.ToggleLink, Target = "gone" },       // drop
             new() { Keys = "F5", Action = HotkeyActions.Clip, Target = "sb/c1" },            // keep
             new() { Keys = "F6", Action = HotkeyActions.Clip, Target = "sb/nope" },          // drop
-            new() { Keys = "F7", Action = HotkeyActions.Scene, Target = "sc-gone" },         // drop
             new() { Keys = "F8", Action = HotkeyActions.Record, Target = null },             // keep (needs none)
             new() { Keys = "F9", Action = HotkeyActions.ToggleBypass, Target = null },       // keep (not picked yet)
             new() { Keys = "F10", Action = HotkeyActions.PushToTalk, Target = "gone-switch" }, // drop
