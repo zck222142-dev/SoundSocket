@@ -1266,6 +1266,9 @@ function renderSide() {
     if (!l) return closeSide();
     $('#side-title').textContent = 'Wire';
     renderLink(body, l);
+  } else if (side.kind === 'scenes') {
+    $('#side-title').textContent = 'Scenes';
+    renderSceneList(body);
   } else {
     $('#side-title').textContent = 'Settings';
     renderSettings(body);
@@ -2320,11 +2323,30 @@ function renderTopbar() {
     toast(r.message);
     pollState();
   } }, '＋ Scene'));
+  if ((ST && ST.scenes || []).length)
+    bar.append(el('button', { class: 'scene', title: 'Rename or delete scenes', onclick: () => side && side.kind === 'scenes' ? closeSide() : openSide('scenes') }, '⋯'));
   const m = $('#btn-muteall');
   m.classList.toggle('on', !!S.muteAll);
   m.textContent = S.muteAll ? '🔇 Unmute' : '🔇 Mute all';
   $('#btn-undo').disabled = !hist.undo.length && !hist.timer;
   $('#btn-redo').disabled = !hist.redo.length;
+}
+
+function renderSceneList(body) {
+  body.append(el('div', { class: 'note' }, 'Each scene is its own setup: its own pedals, wires and devices. Only the running scene processes audio.'));
+  (ST && ST.scenes || []).forEach(ws => {
+    body.append(el('div', { class: 'section' },
+      el('div', { class: 'list-row' },
+        el('input', { type: 'text', value: ws.name, onchange: async e => {
+          const r = await api('/scene/rename', 'POST', { id: ws.id, name: e.target.value });
+          toast(r.message); pollState();
+        } }),
+        el('button', { class: 'icon-btn', title: 'Delete scene', onclick: async () => {
+          if (!confirm(`Delete scene "${ws.name}"? Its pedals and wires are removed for good.`)) return;
+          const r = await api('/scene/delete', 'POST', { id: ws.id });
+          toast(r.message); pollState();
+        } }, '✕'))));
+  });
 }
 
 // ---------- Undo / redo ----------

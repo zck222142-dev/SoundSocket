@@ -145,6 +145,8 @@ public static class Endpoints
         // Scenes: each one is its own setup. Switching or making a new one changes only what runs.
         api.MapPost("/scene/switch", (WorkspaceId r) => Results.Json(new { message = state.SwitchWorkspace(r.Id ?? "") }));
         api.MapPost("/scene/new", (WorkspaceName r) => Results.Json(new { message = state.CreateWorkspace(r.Name) }));
+        api.MapPost("/scene/rename", (WorkspaceRename r) => Results.Json(new { message = state.RenameWorkspace(r.Id ?? "", r.Name) }));
+        api.MapPost("/scene/delete", (WorkspaceId r) => Results.Json(new { message = state.DeleteWorkspace(r.Id ?? "") }));
 
         // Settings → Hotkeys "Show me": shows the keybind pop-up once.
         api.MapPost("/keypopup/test", () =>

@@ -85,8 +85,51 @@ public sealed partial class AppState
         lock (_lock) _workspaces.Add(scene);
         return SwitchWorkspace(scene.Id);
     }
+
+    /// <summary>Renames a scene. The running scene is saved first, so nothing is lost.</summary>
+    public string RenameWorkspace(string id, string? name)
+    {
+        lock (_lock)
+        {
+            var scene = _workspaces.FirstOrDefault(s => s.Id == id);
+            if (scene == null) return "That scene doesn't exist anymore.";
+            SyncWorkspace();
+            scene.Name = string.IsNullOrWhiteSpace(name) ? scene.Name : name.Trim();
+            try { SceneStore.Save(scene); }
+            catch (Exception e) { return $"Couldn't rename: {e.Message}"; }
+            Revision++;
+            return $"Renamed to {scene.Name}.";
+        }
+    }
+
+    /// <summary>Deletes a scene's file. If it's the running one, another scene starts first. The last scene can't be deleted.</summary>
+    public string DeleteWorkspace(string id)
+    {
+        string? switchTo = null;
+        lock (_lock)
+        {
+            if (_workspaces.All(s => s.Id != id)) return "That scene doesn't exist anymore.";
+            if (_workspaces.Count <= 1) return "Keep at least one scene. Make another one first.";
+            if (_workspace?.Id == id) switchTo = _workspaces.First(s => s.Id != id).Id;
+        }
+        if (switchTo != null) SwitchWorkspace(switchTo);
+
+        lock (_lock)
+        {
+            var scene = _workspaces.FirstOrDefault(s => s.Id == id);
+            if (scene == null) return "That scene doesn't exist anymore.";
+            try { File.Delete(SceneStore.FileFor(id)); }
+            catch (Exception e) { return $"Couldn't delete: {e.Message}"; }
+            _workspaces.Remove(scene);
+            Log.Info($"Deleted scene \"{scene.Name}\".");
+            Revision++;
+            return $"Deleted {scene.Name}.";
+        }
+    }
 }
 
 public sealed record WorkspaceName(string? Name);
 
 public sealed record WorkspaceId(string? Id);
+
+public sealed record WorkspaceRename(string? Id, string? Name);
