@@ -270,7 +270,7 @@ body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
   display: inline-flex; align-items: center; justify-content: center; font-weight: 400; }
 .scene:hover { border-color: var(--accent); }
 .scene.on { background: var(--accent); color: #0b1220; border-color: var(--accent); }
-.scene.add { color: var(--muted); border-style: dashed; min-width: 0; padding: 0 10px; }
+.scene.add { color: var(--muted); }
 #btn-muteall.on { background: var(--danger); color: #1a0b0b; border-color: var(--danger); font-weight: 600; }
 
 /* Group boxes: behind the pedals and wires */
