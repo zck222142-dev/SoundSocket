@@ -33,6 +33,10 @@ public sealed partial class AppState
                 _workspaces = [first];
             }
             var chosen = _workspaces.FirstOrDefault(s => s.Id == _settings.CurrentScene) ?? _workspaces[0];
+            // Scene files saved before scenes had keybinds carry none. The scene that was open gets the
+            // keybinds from settings.json, the others start with none. Nothing is ever replaced with an empty list.
+            foreach (var sc in _workspaces)
+                sc.Hotkeys ??= sc.Id == chosen.Id ? _settings.Hotkeys.ToList() : [];
             UseWorkspace(chosen);
         }
     }
@@ -44,6 +48,7 @@ public sealed partial class AppState
         _settings.CurrentScene = scene.Id;
         _settings.Graph = scene.Graph;
         // Keybinds that point at pedals in another scene are dropped here, not in the other scene.
+        scene.Hotkeys ??= [];
         scene.Hotkeys.RemoveAll(h => h == null || SettingsStore.TargetGone(h.Action, h.Target, _settings));
         _settings.Hotkeys = scene.Hotkeys;
         Revision++;
@@ -84,6 +89,7 @@ public sealed partial class AppState
         {
             Name = string.IsNullOrWhiteSpace(name) ? $"Scene {_workspaces.Count + 1}" : name.Trim(),
             Graph = new GraphConfig(),
+            Hotkeys = [],
         };
         try { SceneStore.Save(scene); }
         catch (Exception e) { return $"Couldn't make the scene: {e.Message}"; }
