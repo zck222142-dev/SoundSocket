@@ -1289,8 +1289,8 @@ function renderSide() {
   body.innerHTML = '';
   $('#side').classList.remove('hidden');
   // "In the middle" setting: the panel becomes a window over a dimmed board.
-  // Settings always opens in the middle; other panels follow the "middle" option.
-  const middle = !!S.panelsInMiddle || side.kind === 'settings';
+  // Settings and Scenes always open in the middle; other panels follow the "middle" option.
+  const middle = !!S.panelsInMiddle || side.kind === 'settings' || side.kind === 'scenes';
   $('#side').classList.toggle('popup', middle);
   $('#side-backdrop').classList.toggle('hidden', !middle);
   $('#side').classList.toggle('wide', side.kind === 'settings');
