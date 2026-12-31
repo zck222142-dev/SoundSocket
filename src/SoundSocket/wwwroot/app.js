@@ -2378,13 +2378,6 @@ function renderTopbar() {
       pollState();
     } }, ws.name));
   }
-  bar.append(el('button', { class: 'scene add', title: 'Make a new, empty scene. Other scenes are not changed.', onclick: async () => {
-    const name = prompt('Name the new scene (e.g. Gaming, Streaming)', `Scene ${((ST && ST.scenes) || []).length + 1}`);
-    if (name === null) return;
-    const r = await api('/scene/new', 'POST', { name: name.trim() });
-    toast(r.message);
-    pollState();
-  } }, '＋ Scene'));
   if ((ST && ST.scenes || []).length)
     bar.append(el('button', { class: 'scene', title: 'Rename or delete scenes', onclick: () => side && side.kind === 'scenes' ? closeSide() : openSide('scenes') }, '⋯'));
   const m = $('#btn-muteall');
@@ -2521,6 +2514,13 @@ function customEditor(ws) {
 }
 
 function renderSceneList(body) {
+  body.append(el('button', { class: 'btn small', title: 'Make a new, empty scene. Other scenes are not changed.', onclick: async () => {
+    const name = prompt('Name the new scene (e.g. Gaming, Streaming)', `Scene ${((ST && ST.scenes) || []).length + 1}`);
+    if (name === null) return;
+    const r = await api('/scene/new', 'POST', { name: name.trim() });
+    toast(r.message);
+    pollState();
+  } }, '＋ Scene'));
   body.append(el('div', { class: 'note' }, 'Each scene is its own setup: its own pedals, wires and devices. Only the running scene processes audio.'));
   body.append(el('div', { class: 'note' }, 'Looks are beta. Classic is the one you know; the others are still being tuned.'));
   (ST && ST.scenes || []).forEach(ws => {
