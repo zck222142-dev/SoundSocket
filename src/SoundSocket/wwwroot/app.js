@@ -202,7 +202,7 @@ const ACTIONS = {
   link:    'Mute/unmute a wire',
   ptt:     'Push-to-talk (hold) on a Switch',
   ptm:     'Push-to-mute (hold) on a Switch',
-  scene:   'Switch to a scene',
+  scene:   'Switch to a preset',
   clip:    'Play a soundboard sound',
   stopclips: 'Stop a soundboard',
   muteall: 'Mute all / unmute all',
@@ -1268,7 +1268,7 @@ function renderSide() {
     $('#side-title').textContent = 'Wire';
     renderLink(body, l);
   } else if (side.kind === 'scenes') {
-    $('#side-title').textContent = 'Scenes';
+    $('#side-title').textContent = 'Presets';
     renderScenes(body);
   } else {
     $('#side-title').textContent = 'Settings';
@@ -1611,7 +1611,7 @@ function renderSettings(body) {
   if (!midiInfo) refreshMidi(true);
 
   body.append(section('Share & setup', null, null,
-    el('div', { class: 'note' }, 'Save your whole board (pedals, wires, scenes, hotkeys) to a .soundsocket file, and load a friend\'s. Devices are matched by name; anything not found uses the default. Soundboard sounds aren\'t included.'),
+    el('div', { class: 'note' }, 'Save your whole board (pedals, wires, presets, hotkeys) to a .soundsocket file, and load a friend\'s. Devices are matched by name; anything not found uses the default. Soundboard sounds aren\'t included.'),
     el('div', { class: 'list-row' },
       el('button', { class: 'btn small', onclick: exportSetup }, '⬇ Export setup'),
       el('button', { class: 'btn small', onclick: importSetup }, '⬆ Import setup')),
@@ -2328,17 +2328,17 @@ function renderTopbar() {
       toast(r.message);
       pollState();
     } }, sc.name));
-  bar.append(el('button', { class: 'scene add', title: 'Save how everything is set right now as a scene', onclick: () => {
-    const name = prompt('Name this scene (e.g. Gaming, Streaming, Quiet)', `Scene ${(S.scenes || []).length + 1}`);
+  bar.append(el('button', { class: 'scene add', title: 'Save how everything is set right now as a preset', onclick: () => {
+    const name = prompt('Name this preset (e.g. Gaming, Streaming, Quiet)', `Preset ${(S.scenes || []).length + 1}`);
     if (!name || !name.trim()) return;
     const sc = captureScene(name.trim());
     (S.scenes || (S.scenes = [])).push(sc);
     S.activeScene = sc.id;
     save(); renderTopbar();
-    toast(`Saved scene "${sc.name}". Change things, then save another one.`);
-  } }, '＋ Scene'));
+    toast(`Saved preset "${sc.name}". Change things, then save another one.`);
+  } }, '＋ Preset'));
   if ((S.scenes || []).length)
-    bar.append(el('button', { class: 'scene', title: 'Rename, update, delete scenes and give them hotkeys', onclick: () => side && side.kind === 'scenes' ? closeSide() : openSide('scenes') }, '⋯'));
+    bar.append(el('button', { class: 'scene', title: 'Rename, update, delete presets and give them hotkeys', onclick: () => side && side.kind === 'scenes' ? closeSide() : openSide('scenes') }, '⋯'));
   const m = $('#btn-muteall');
   m.classList.toggle('on', !!S.muteAll);
   m.textContent = S.muteAll ? '🔇 Unmute' : '🔇 Mute all';
@@ -2347,13 +2347,13 @@ function renderTopbar() {
 }
 
 function renderScenes(body) {
-  body.append(el('div', { class: 'note' }, 'A scene remembers every volume, mute, bypass, Switch and Slider. Switching scenes puts them back. Pedals and wires you add later aren\'t touched.'));
+  body.append(el('div', { class: 'note' }, 'A preset remembers every volume, mute, bypass, Switch and Slider. Switching presets puts them back. Pedals and wires you add later aren\'t touched.'));
   (S.scenes || []).forEach((sc, i) => {
     body.append(el('div', { class: 'section' },
       el('div', { class: 'list-row' },
         el('input', { type: 'text', value: sc.name, onchange: e => { sc.name = e.target.value.trim() || sc.name; save(); renderTopbar(); } }),
-        el('button', { class: 'icon-btn', title: 'Delete scene', onclick: () => {
-          if (!confirm(`Delete scene "${sc.name}"?`)) return;
+        el('button', { class: 'icon-btn', title: 'Delete preset', onclick: () => {
+          if (!confirm(`Delete preset "${sc.name}"?`)) return;
           S.scenes.splice(i, 1);
           S.hotkeys = S.hotkeys.filter(h => !(h.action === 'scene' && h.target === sc.id));
           if (S.activeScene === sc.id) S.activeScene = null;
@@ -2361,7 +2361,7 @@ function renderScenes(body) {
         } }, '✕')),
       el('div', { class: 'list-row' },
         el('button', { class: 'btn small', onclick: async () => { toast((await api('/action', 'POST', { action: 'scene', target: sc.id })).message); pollState(); } }, 'Switch to it'),
-        el('button', { class: 'btn small', title: 'Replace this scene with how things are set right now', onclick: () => {
+        el('button', { class: 'btn small', title: 'Replace this preset with how things are set right now', onclick: () => {
           S.scenes[i] = captureScene(sc.name, sc.id); S.activeScene = sc.id; save(); renderTopbar(); toast(`Updated "${sc.name}".`);
         } }, 'Update to now')),
       hotkeyField('Hotkey', 'scene', null, sc.id, sc.name)));

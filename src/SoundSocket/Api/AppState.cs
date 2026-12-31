@@ -200,10 +200,10 @@ public sealed class AppState : IDisposable
             {
                 var st = Settings;
                 var scene = st.Scenes.FirstOrDefault(x => x.Id == target);
-                if (scene == null) return "That scene doesn't exist anymore.";
+                if (scene == null) return "That preset doesn't exist anymore.";
                 var id = scene.Id;
                 ApplyAction(st, x => { var sc = x.Scenes.FirstOrDefault(y => y.Id == id) ?? scene; sc.ApplyTo(x.Graph); x.ActiveScene = id; });
-                return $"Scene: {scene.Name}";
+                return $"Preset: {scene.Name}";
             }
 
             case HotkeyActions.Clip:
