@@ -416,3 +416,16 @@ body[data-skin="basic"] { --bg: #15171a; --panel: #1d2024; --panel-2: #262a30; -
 body[data-skin="windows"] { --bg: #202020; --panel: #2b2b2b; --panel-2: #333333; --line: #444444; --text: #ffffff; --muted: #a0a0a0; --src: #60cdff; --dst: #ffb900; --accent: #60cdff; --danger: #ff99a4; --ok: #6ccb5f; --radius: 8px; }
 body[data-skin="hardware"] { --bg: #0e0e0e; --panel: #1b1b1b; --panel-2: #262626; --line: #3d3d3d; --text: #dcdcdc; --muted: #7a7a7a; --src: #9be15d; --dst: #ff9f43; --accent: #ff9f43; --danger: #ff5e5e; --ok: #9be15d; --radius: 3px; }
 body[data-skin="techno"] { --bg: #05060a; --panel: #0b0d16; --panel-2: #11142a; --line: #2a1f4d; --text: #e6f7ff; --muted: #6d7bb0; --src: #00ffd0; --dst: #ff2bd6; --accent: #00e5ff; --danger: #ff2d6f; --ok: #00ff9c; --radius: 2px; }
+
+/* Custom look editor */
+.custom-editor { margin: 6px 0 4px; }
+.crow { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; }
+.crow.on { background: var(--panel-2); }
+.cswatch { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--line); padding: 0; cursor: pointer; flex: none; }
+.clabel { flex: 1; font-size: 12px; }
+.chex { width: 84px; font-family: monospace; font-size: 12px; }
+.picker { margin: 4px 0 8px 30px; display: flex; flex-direction: column; gap: 6px; }
+.sv { position: relative; width: 100%; height: 130px; border-radius: 6px; border: 1px solid var(--line); cursor: crosshair; touch-action: none; }
+.sv-dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+.hue-row { display: flex; align-items: center; gap: 8px; }
+.hue { flex: 1; }

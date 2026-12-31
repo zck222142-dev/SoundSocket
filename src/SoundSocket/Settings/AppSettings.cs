@@ -45,6 +45,8 @@ public sealed class AppSettings
     public string Mode { get; set; } = "normal";
     /// <summary>The look new scenes start with. "Set as global" changes it.</summary>
     public string DefaultSkin { get; set; } = Skins.Classic;
+    /// <summary>The custom colors new scenes start with, when DefaultSkin is custom.</summary>
+    public Dictionary<string, string> DefaultCustomColors { get; set; } = new();
 
     /// <summary>Tray menu / hotkey: silence every output at once.</summary>
     public bool MuteAll { get; set; }

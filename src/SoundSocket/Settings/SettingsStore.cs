@@ -175,6 +175,7 @@ public sealed class SettingsStore
         s.Hotkeys ??= [];
         s.Mode = s.Mode == "rack" ? "rack" : "normal";
         s.DefaultSkin = Skins.Clean(s.DefaultSkin);
+        s.DefaultCustomColors = Skins.CleanColors(s.DefaultCustomColors);
         s.VirtualDevices ??= [];
         s.Midi ??= new MidiConfig();
         s.Midi.Mappings ??= [];

@@ -24,8 +24,9 @@ public static class Endpoints
             instance = Instance,          // changes every time SoundSocket starts: open windows reload
             updateProblem = SoundSocket.Update.Updater.UpdateProblem,
             revision = state.Revision,
-            scenes = state.Workspaces.Select(s => new { id = s.Id, name = s.Name, skin = s.Skin }),
+            scenes = state.Workspaces.Select(s => new { id = s.Id, name = s.Name, skin = s.Skin, colors = s.CustomColors }),
             skin = state.CurrentSkin,
+            customColors = state.CurrentColors,
             currentScene = state.CurrentWorkspaceId,
             platform = state.Backend.Name,
             engine = new
@@ -147,7 +148,7 @@ public static class Endpoints
         api.MapPost("/scene/switch", (WorkspaceId r) => Results.Json(new { message = state.SwitchWorkspace(r.Id ?? "") }));
         api.MapPost("/scene/new", (WorkspaceName r) => Results.Json(new { message = state.CreateWorkspace(r.Name) }));
         api.MapPost("/scene/rename", (WorkspaceRename r) => Results.Json(new { message = state.RenameWorkspace(r.Id ?? "", r.Name) }));
-        api.MapPost("/scene/skin", (WorkspaceSkin r) => Results.Json(new { message = state.SetSkin(r.Id ?? "", r.Skin, r.Global) }));
+        api.MapPost("/scene/skin", (WorkspaceSkin r) => Results.Json(new { message = state.SetSkin(r.Id ?? "", r.Skin, r.Global, r.Colors) }));
         api.MapPost("/scene/delete", (WorkspaceId r) => Results.Json(new { message = state.DeleteWorkspace(r.Id ?? "") }));
 
         // Settings → Hotkeys "Show me": shows the keybind pop-up once.

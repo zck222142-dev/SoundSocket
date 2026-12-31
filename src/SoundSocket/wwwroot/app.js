@@ -1805,6 +1805,7 @@ async function pollState() {
   try {
     ST = await api('/state');
     document.body.dataset.skin = ST.skin || 'classic';
+    applyCustomColors(ST.skin === 'custom' ? ST.customColors : null);
   } catch {
     $('#engine-pill').textContent = 'Not connected';
     $('#engine-pill').className = 'pill bad';
@@ -2333,7 +2334,132 @@ function renderTopbar() {
   $('#btn-redo').disabled = !hist.redo.length;
 }
 
-const LOOKS = [['classic', 'Classic'], ['basic', 'Basic'], ['windows', 'Windows'], ['hardware', 'Hardware'], ['techno', 'Techno']];
+const LOOKS = [['classic', 'Classic'], ['basic', 'Basic'], ['windows', 'Windows'], ['hardware', 'Hardware'], ['techno', 'Techno'], ['custom', 'Custom']];
+const COLOR_VARS = [['bg', 'Background', '--bg'], ['panel', 'Panels', '--panel'], ['panel2', 'Inner panels', '--panel-2'], ['line', 'Lines', '--line'], ['text', 'Text', '--text'], ['muted', 'Muted text', '--muted'], ['src', 'Source ports', '--src'], ['dst', 'Destination ports', '--dst'], ['accent', 'Accent', '--accent'], ['danger', 'Danger', '--danger'], ['ok', 'OK', '--ok']];
+
+/** Puts custom colors on the page (null clears them back to the look's own colors). */
+function applyCustomColors(c) {
+  COLOR_VARS.forEach(([k, , v]) => {
+    if (c && c[k]) document.body.style.setProperty(v, c[k]); else document.body.style.removeProperty(v);
+  });
+}
+function normHex(v) {
+  v = (v || '').trim();
+  if (/^#[0-9a-f]{6}$/i.test(v)) return v.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(v)) return ('#' + [...v.slice(1)].map(c => c + c).join('')).toLowerCase();
+  return '#000000';
+}
+/** Classic colors, read from :root, used when a scene has no custom color yet. */
+function classicColors() {
+  const cs = getComputedStyle(document.documentElement);
+  return Object.fromEntries(COLOR_VARS.map(([k, , v]) => [k, normHex(cs.getPropertyValue(v))]));
+}
+
+// Color math: hex <-> rgb <-> hsv (h 0-360, s and v 0-1)
+function hexToRgb(h) { return [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)); }
+function rgbToHex(r, g, b) { return '#' + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, '0')).join(''); }
+function rgbToHsv(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let h = 0;
+  if (d) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+  }
+  return [h, max ? d / max : 0, max];
+}
+function hsvToRgb(h, s, v) {
+  const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
+  const sector = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(h / 60) % 6];
+  return sector.map(t => (t + m) * 255);
+}
+
+/** The Custom editor: one row per color, the open row shows an HSV picker and an eyedropper. */
+const customUI = { active: 'bg' };
+function customEditor(ws) {
+  const live = !!ST && ST.currentScene === ws.id;
+  const colors = Object.assign(classicColors(), ws.colors || {});
+  const wrap = el('div', { class: 'custom-editor' });
+  let timer = null;
+  const save = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => api('/scene/skin', 'POST', { id: ws.id, skin: 'custom', global: false, colors }), 350);
+  };
+  const setColor = (k, hex) => {
+    colors[k] = hex;
+    if (live) applyCustomColors(colors);
+    save();
+    refresh();
+  };
+
+  function refresh() {
+    wrap.replaceChildren();
+    COLOR_VARS.forEach(([k, label]) => {
+      const open = customUI.active === k;
+      const row = el('div', { class: 'crow' + (open ? ' on' : '') },
+        el('button', { class: 'cswatch', title: label, onclick: () => { customUI.active = k; refresh(); } }),
+        el('span', { class: 'clabel' }, label),
+        el('input', { type: 'text', class: 'chex', value: colors[k], maxlength: 7, onchange: e => {
+          const v = e.target.value.trim();
+          if (/^#?[0-9a-f]{6}$/i.test(v)) setColor(k, normHex(v.startsWith('#') ? v : '#' + v));
+          else refresh();
+        } }));
+      row.querySelector('.cswatch').style.background = colors[k];
+      wrap.append(row);
+      if (open) wrap.append(picker(k));
+    });
+    wrap.append(el('div', { class: 'note' }, live
+      ? 'Changes show on the running scene as you pick.'
+      : 'Run this scene to see the colors live. Changes are saved either way.'));
+  }
+
+  function picker(k) {
+    const [h, s, v] = rgbToHsv(...hexToRgb(colors[k]));
+    const box = el('div', { class: 'picker' });
+    const sv = el('div', { class: 'sv' });
+    const dot = el('div', { class: 'sv-dot' });
+    sv.append(dot);
+    const hue = el('input', { type: 'range', min: 0, max: 360, value: Math.round(h), class: 'hue' });
+    let H = h, S = s, V = v;
+    const paint = () => {
+      const hex = rgbToHex(...hsvToRgb(H, S, V));
+      sv.style.background = `linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(${H},100%,50%))`;
+      dot.style.left = (S * 100) + '%';
+      dot.style.top = ((1 - V) * 100) + '%';
+      return hex;
+    };
+    const commit = () => setColor(k, paint());
+    let dragging = false;
+    const at = e => {
+      const r = sv.getBoundingClientRect();
+      S = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      V = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height));
+      commit();
+    };
+    sv.addEventListener('pointerdown', e => { dragging = true; sv.setPointerCapture(e.pointerId); at(e); });
+    sv.addEventListener('pointermove', e => { if (dragging) at(e); });
+    sv.addEventListener('pointerup', () => { dragging = false; });
+    hue.addEventListener('input', e => { H = +e.target.value; commit(); });
+    paint();
+    const eyeBtn = el('button', { class: 'btn small', title: 'Pick any color from the screen', onclick: async () => {
+      if (!('EyeDropper' in window)) return toast('Eyedropper is not available here');
+      try {
+        const res = await new EyeDropper().open();
+        const [nh, ns, nv] = rgbToHsv(...hexToRgb(normHex(res.sRGBHex)));
+        H = nh; S = ns; V = nv; hue.value = Math.round(nh);
+        setColor(k, normHex(res.sRGBHex));
+      } catch { /* cancelled with Esc */ }
+    } }, '🎯 Eyedrop');
+    box.append(sv, el('div', { class: 'hue-row' }, hue, eyeBtn));
+    return box;
+  }
+
+  refresh();
+  return wrap;
+}
+
 function renderSceneList(body) {
   body.append(el('div', { class: 'note' }, 'Each scene is its own setup: its own pedals, wires and devices. Only the running scene processes audio.'));
   body.append(el('div', { class: 'note' }, 'Looks are beta. Classic is the one you know; the others are still being tuned.'));
@@ -2350,6 +2476,7 @@ function renderSceneList(body) {
           toast(r.message);
           pollState();
         } }, 'Set as global')),
+      (ws.skin === 'custom') ? customEditor(ws) : null,
       el('div', { class: 'list-row' },
         el('input', { type: 'text', value: ws.name, onchange: async e => {
           const r = await api('/scene/rename', 'POST', { id: ws.id, name: e.target.value });

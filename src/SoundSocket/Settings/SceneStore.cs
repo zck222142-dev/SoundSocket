@@ -19,6 +19,8 @@ public sealed class SceneFile
     public List<HotkeyBinding>? Hotkeys { get; set; }
     /// <summary>The look for this scene (see Skins). Set with "Set as global" to copy it to every scene.</summary>
     public string Skin { get; set; } = Skins.Classic;
+    /// <summary>The colors of a custom look (only the slots the person changed).</summary>
+    public Dictionary<string, string> CustomColors { get; set; } = new();
 }
 
 public static class SceneStore
@@ -41,6 +43,7 @@ public static class SceneStore
                 if (s == null) continue;
                 s.Graph ??= GraphConfig.CreateDefault();
                 s.Skin = Skins.Clean(s.Skin);
+                s.CustomColors = Skins.CleanColors(s.CustomColors);
                 result.Add(s);
             }
             catch (Exception e)
@@ -88,6 +91,7 @@ public static class SceneStore
             Graph = settings.Graph,
             Hotkeys = settings.Hotkeys,
             Skin = Skins.Clean(settings.DefaultSkin),
+            CustomColors = Skins.CleanColors(settings.DefaultCustomColors),
         };
         Save(scene);
         Log.Info($"Moved the current setup into \"{scene.Name}\" ({Path.GetFileName(FileFor(scene.Id))}).");
