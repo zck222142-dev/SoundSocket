@@ -21,6 +21,8 @@ public sealed class SceneFile
     public string Skin { get; set; } = Skins.Classic;
     /// <summary>The colors of a custom look (only the slots the person changed).</summary>
     public Dictionary<string, string> CustomColors { get; set; } = new();
+    /// <summary>The Rack rules for this scene (see RackRule).</summary>
+    public List<RackRule> Rack { get; set; } = new();
 }
 
 public static class SceneStore
@@ -44,6 +46,7 @@ public static class SceneStore
                 s.Graph ??= GraphConfig.CreateDefault();
                 s.Skin = Skins.Clean(s.Skin);
                 s.CustomColors = Skins.CleanColors(s.CustomColors);
+                s.Rack = RackRules.Clean(s.Rack);
                 result.Add(s);
             }
             catch (Exception e)

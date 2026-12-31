@@ -50,12 +50,13 @@ public sealed partial class AppState : IDisposable
     public void Start()
     {
         LoadWorkspace();
+        StartRack();
         RelinkDevices(starting: true);
         lock (_lock)
         {
             VirtualDeviceProblems = Backend.EnsureVirtualDevices(_settings.VirtualDevices).ToList();
             Engine.Start(_settings);
-            HotkeyProblems = Hotkeys.Apply(_settings.Hotkeys).ToList();
+            HotkeyProblems = Hotkeys.Apply(EffectiveHotkeys(_settings.Hotkeys)).ToList();
             AutoStart.Apply(_settings.AutoStart, _settings.StartInBackground);
             Midi.Configure(_settings.Midi);
             _deviceSignature = DeviceSignature();
@@ -90,7 +91,7 @@ public sealed partial class AppState : IDisposable
             Engine.Apply(incoming);
 
             if (!SameHotkeys(old.Hotkeys, incoming.Hotkeys))
-                HotkeyProblems = Hotkeys.Apply(incoming.Hotkeys).ToList();
+                HotkeyProblems = Hotkeys.Apply(EffectiveHotkeys(incoming.Hotkeys)).ToList();
 
             if (old.AutoStart != incoming.AutoStart || old.StartInBackground != incoming.StartInBackground)
                 AutoStart.Apply(incoming.AutoStart, incoming.StartInBackground);
@@ -477,6 +478,7 @@ public sealed partial class AppState : IDisposable
     public void Dispose()
     {
         _watchdog?.Dispose();
+        _rackTimer?.Dispose();
         Midi.Dispose();
         SaveNow(); // anything a MIDI knob changed in the last second
         _saveLater.Dispose(); // no late save firing while we shut down

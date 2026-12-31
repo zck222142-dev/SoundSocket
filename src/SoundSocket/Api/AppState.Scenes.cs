@@ -45,6 +45,7 @@ public sealed partial class AppState
     private void UseWorkspace(SceneFile scene)
     {
         _workspace = scene;
+        _rackNext.Clear(); // timers start again in the new scene
         _settings.CurrentScene = scene.Id;
         _settings.Graph = scene.Graph;
         // Keybinds that point at pedals in another scene are dropped here, not in the other scene.
@@ -77,7 +78,7 @@ public sealed partial class AppState
         }
         SaveNow();
         RestartEngine();
-        lock (_lock) HotkeyProblems = Hotkeys.Apply(_settings.Hotkeys).ToList();
+        lock (_lock) HotkeyProblems = Hotkeys.Apply(EffectiveHotkeys(_settings.Hotkeys)).ToList();
         Log.Info($"Switched to scene \"{_workspace?.Name}\".");
         return $"Scene: {_workspace?.Name}";
     }
