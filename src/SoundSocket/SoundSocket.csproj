@@ -30,6 +30,8 @@
   <!-- The SoundSocket window (Platform/WebShell.cs) is Windows only: WebView2 (Microsoft's Edge engine)
        inside a Windows Forms window. Linux builds leave it out and open the browser instead. -->
   <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
+    <!-- Windows Forms needs a Windows target; 10.0.17763 (Windows 10 1809) is the WebView2 minimum. -->
+    <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <DefineConstants>$(DefineConstants);WINDOWS_SHELL</DefineConstants>
   </PropertyGroup>
