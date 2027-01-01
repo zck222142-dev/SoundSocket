@@ -106,6 +106,18 @@ Each pedal is its own node with a wire in, a wire out and a footswitch. Chain th
 - **Keybind pop-ups** (Windows): Settings → Hotkeys can show a short pop-up at the bottom of the screen whenever a keybind or MIDI button does something, so you know it worked while SoundSocket is in the background.
 - **Edit in the middle**: Settings → Canvas can open Edit and Settings as a window in the middle of the screen instead of on the right.
 
+### Rack (beta)
+
+Rack blocks wire together on the canvas to make logic. Pick them from the **Rack** chips at the bottom of the window.
+
+- **Triggers** start a chain: **⌨ Key press** (Windows and Linux while SoundSocket is focused) or **⏱ Timer**.
+- **Actions** do something to a pedal: mute, bypass, switch, record, move a Slider up or down, or **Set slider to** a number.
+- **Logic**: AND, OR, NOT, **Gate** (passes the chain only while its Cond is true) and **Pedal is on?**.
+- **Math**: **Compare**, **Counter** and **Number**.
+- **Timing**: **Delay** waits, then runs on. **Repeat** runs on several times with a gap.
+
+Wires come in three colours: white carries a chain step, orange carries true or false, and blue carries a number. Pedals also have **Mute**, **Bypass** and **Level** sockets on their left edge, so a Rack block can drive them. Each block's settings open from its **Edit** button.
+
 ### Sharing and more
 
 - **Share setups**: Settings → Share & setup exports your board to a `.soundsocket` file and imports a friend's. Devices are matched by name. Soundboard sound files aren't included.

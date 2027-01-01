@@ -106,7 +106,7 @@ public static class NodeTypes
     public const string Switch = "switch";     // on/off switch (hotkey toggles)
     public const string Fader = "fader";       // slider 0–100% (hotkeys move it)
 
-    // Rack (beta): blocks wired to each other on the canvas. A trigger starts a chain of exec wires;
+    // Rack: blocks wired to each other on the canvas. A trigger starts a chain of exec wires;
     // bool and number wires carry values into logic and math blocks. Audio never uses these.
     public const string RackKey = "rack-key";           // trigger: a key press (exec out)
     public const string RackTimer = "rack-timer";       // trigger: every few seconds (exec out)
