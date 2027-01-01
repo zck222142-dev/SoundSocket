@@ -9,6 +9,7 @@ public sealed partial class AppState
     private System.Threading.Timer? _rackTimer;
     private readonly Dictionary<string, DateTime> _rackNext = new();
     private readonly Dictionary<string, double> _rackCounters = new();
+    private readonly List<(DateTime Due, RackWait Wait)> _rackWaits = new(); // Delay and Repeat parts still to run
 
     private void StartRack()
     {
@@ -49,8 +50,34 @@ public sealed partial class AppState
             }
             foreach (var id in _rackNext.Keys.Where(k => !live.Contains(k)).ToList()) _rackNext.Remove(id);
         }
+        RunDueWaits();
         foreach (var id in due) Notify(RunRackTrigger(id));
         ApplyRackPedals();
+    }
+
+    /// <summary>Runs the Delay and Repeat parts whose time has come. Their own later parts are queued again.</summary>
+    private void RunDueWaits()
+    {
+        List<RackWait> due;
+        lock (_lock)
+        {
+            var now = DateTime.UtcNow;
+            due = _rackWaits.Where(x => x.Due <= now).Select(x => x.Wait).ToList();
+            _rackWaits.RemoveAll(x => x.Due <= now);
+        }
+        foreach (var w in due)
+        {
+            RackRun run;
+            lock (_lock)
+            {
+                if (_workspace == null) return;
+                run = RackGraph.RunWait(_settings.Graph, w, _rackCounters);
+                ScheduleWaits(run.Waits);
+            }
+            var msgs = RunSteps(run.Steps);
+            if (msgs.Count > 0) Notify(string.Join(" ", msgs));
+            ApplyRackPedals();
+        }
     }
 
     /// <summary>Sets Mute, Bypass and Level on pedals that a Rack wire drives. Only changes what differs, so an idle rack saves nothing.</summary>
@@ -103,14 +130,32 @@ public sealed partial class AppState
     /// <summary>Runs the chain wired from a key or timer block, in order. Returns what happened, for the toast.</summary>
     public string RunRackTrigger(string? triggerId)
     {
-        List<RackStep> steps;
-        lock (_lock) steps = RackGraph.Run(_settings.Graph, triggerId ?? "", _rackCounters);
+        RackRun run;
+        lock (_lock)
+        {
+            run = RackGraph.RunWithWaits(_settings.Graph, triggerId ?? "", _rackCounters);
+            ScheduleWaits(run.Waits);
+        }
+        var msgs = RunSteps(run.Steps);
+        ApplyRackPedals();
+        if (msgs.Count == 0 && run.Waits.Count == 0) return "Nothing is wired from that block yet.";
+        return string.Join(" ", msgs);
+    }
+
+    /// <summary>Queues the parts of a chain that run later. Called under the lock.</summary>
+    private void ScheduleWaits(IEnumerable<RackWait> waits)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var w in waits) _rackWaits.Add((now.AddSeconds(w.Interval), w));
+    }
+
+    /// <summary>Does each step: an action on its target, or a slider set to a number. Returns what happened.</summary>
+    private List<string> RunSteps(List<RackStep> steps)
+    {
         var msgs = new List<string>();
         foreach (var step in steps)
             msgs.Add(step.Action != null ? RunAction(step.Action, step.Target) : SetSliderLevel(step.Target, step.Level));
-        ApplyRackPedals();
-        if (msgs.Count == 0) return "Nothing is wired from that block yet.";
-        return string.Join(" ", msgs);
+        return msgs;
     }
 
     /// <summary>A Rack Set slider block: puts a Slider pedal at a level from 0 to 1.</summary>

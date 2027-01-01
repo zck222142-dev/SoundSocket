@@ -186,6 +186,8 @@ const TYPES = {
   group:      { label: 'Group',           icon: '▭', kind: 'group' },
   'rack-key':      { label: 'Key press',   icon: '⌨', kind: 'rack' },
   'rack-timer':    { label: 'Timer',       icon: '⏱', kind: 'rack' },
+  'rack-delay':    { label: 'Delay',       icon: '⏳', kind: 'rack' },
+  'rack-repeat':   { label: 'Repeat',      icon: '🔁', kind: 'rack' },
   'rack-mute':     { label: 'Mute',        icon: '🔇', kind: 'rack' },
   'rack-bypass':   { label: 'Bypass',      icon: '⏻', kind: 'rack' },
   'rack-switch':   { label: 'Switch',      icon: '🔀', kind: 'rack' },
@@ -204,12 +206,12 @@ const TYPES = {
 };
 /** Rack blocks: they wire to each other through typed sockets (exec, bool, num); the audio never sees them. */
 /** One output socket per Rack block: its kind. Mirrors NodeTypes.RackOutput in the backend. */
-const RACK_OUT = { 'rack-key': 'exec', 'rack-timer': 'exec', 'rack-gate': 'exec', 'rack-and': 'bool', 'rack-or': 'bool', 'rack-not': 'bool', 'rack-pedalon': 'bool', 'rack-compare': 'bool', 'rack-counter': 'num', 'rack-number': 'num' };
+const RACK_OUT = { 'rack-key': 'exec', 'rack-timer': 'exec', 'rack-gate': 'exec', 'rack-delay': 'exec', 'rack-repeat': 'exec', 'rack-and': 'bool', 'rack-or': 'bool', 'rack-not': 'bool', 'rack-pedalon': 'bool', 'rack-compare': 'bool', 'rack-counter': 'num', 'rack-number': 'num' };
 /** Input sockets of each Rack block: socket name to the kind it takes. Mirrors NodeTypes.RackInputs. */
 const RACK_IN = {
   'rack-mute': { in: 'exec' }, 'rack-bypass': { in: 'exec' }, 'rack-switch': { in: 'exec' }, 'rack-record': { in: 'exec' },
   'rack-faderup': { in: 'exec' }, 'rack-faderdown': { in: 'exec' }, 'rack-setslider': { in: 'exec', value: 'num' },
-  'rack-gate': { in: 'exec', cond: 'bool' }, 'rack-and': { a: 'bool', b: 'bool' }, 'rack-or': { a: 'bool', b: 'bool' },
+  'rack-gate': { in: 'exec', cond: 'bool' }, 'rack-delay': { in: 'exec' }, 'rack-repeat': { in: 'exec' }, 'rack-and': { a: 'bool', b: 'bool' }, 'rack-or': { a: 'bool', b: 'bool' },
   'rack-not': { a: 'bool' }, 'rack-compare': { a: 'num', b: 'num' }, 'rack-counter': { inc: 'exec', reset: 'exec' },
 };
 const RACK_KIND_WORD = { exec: 'a chain step', bool: 'true or false', num: 'a number' };
@@ -457,6 +459,8 @@ function rackEl(n, div) {
 function rackSummary(n) {
   if (n.type === 'rack-key') return n.rackKeys ? `Key: ${n.rackKeys}` : 'No key yet. Press Edit to set one.';
   if (n.type === 'rack-timer') return `Every ${n.rackSeconds || 10} s`;
+  if (n.type === 'rack-delay') return `Waits ${n.rackSeconds ?? 1} s, then runs on`;
+  if (n.type === 'rack-repeat') return `Runs on ${n.rackValue || 3} times, ${n.rackSeconds || 1} s apart`;
   if (n.type === 'rack-number') return `Number: ${n.rackValue ?? 0}`;
   if (n.type === 'rack-compare') return `A ${RACK_OPS.find(o => o[0] === (n.rackOp || 'gt'))?.[1] || '>'} B`;
   if (n.type === 'rack-counter') return 'Counts up each time it is reached';
@@ -855,6 +859,8 @@ function addNode2(type, extra, at) {
   if (type === 'soundboard') n.clips = [];
   if (type === 'rack-key') n.rackKeys = null;
   if (type === 'rack-timer') n.rackSeconds = 10;
+  if (type === 'rack-delay') n.rackSeconds = 1;
+  if (type === 'rack-repeat') { n.rackSeconds = 1; n.rackValue = 3; }
   if (type === 'rack-number') n.rackValue = 0;
   if (type === 'rack-compare') n.rackOp = 'gt';
   if (isRackAction(type)) n.rackTarget = null;
@@ -944,6 +950,7 @@ const DOCK_CATS = [
   ['rack-actions', 'Rack: actions', ['rack-mute', 'rack-bypass', 'rack-switch', 'rack-record', 'rack-faderup', 'rack-faderdown', 'rack-setslider']],
   ['rack-logic', 'Rack: logic', ['rack-and', 'rack-or', 'rack-not', 'rack-gate', 'rack-pedalon']],
   ['rack-math', 'Rack: math', ['rack-compare', 'rack-counter', 'rack-number']],
+  ['rack-timing', 'Rack: timing', ['rack-delay', 'rack-repeat']],
   ['tools', 'Tools', ['note', 'group']],
 ];
 let dockCat = null;
@@ -1468,6 +1475,17 @@ function renderRackSide(body, n) {
     body.append(el('div', { class: 'field wide' }, el('label', {}, 'Every (seconds)'),
       el('input', { type: 'number', min: 0.5, step: 0.5, value: n.rackSeconds || 10,
         onchange: e => { n.rackSeconds = Math.max(0.5, +e.target.value || 10); save(); renderNodes(); } })));
+  } else if (n.type === 'rack-delay') {
+    body.append(el('div', { class: 'field wide' }, el('label', {}, 'Wait (seconds)'),
+      el('input', { type: 'number', min: 0, step: 0.5, value: n.rackSeconds ?? 1,
+        onchange: e => { n.rackSeconds = Math.max(0, +e.target.value || 0); save(); renderNodes(); } })));
+  } else if (n.type === 'rack-repeat') {
+    body.append(el('div', { class: 'field wide' }, el('label', {}, 'Times'),
+      el('input', { type: 'number', min: 1, step: 1, value: n.rackValue || 3,
+        onchange: e => { n.rackValue = Math.max(1, Math.round(+e.target.value) || 1); save(); renderNodes(); } })));
+    body.append(el('div', { class: 'field wide' }, el('label', {}, 'Gap (seconds)'),
+      el('input', { type: 'number', min: 0.5, step: 0.5, value: n.rackSeconds || 1,
+        onchange: e => { n.rackSeconds = Math.max(0.5, +e.target.value || 1); save(); renderNodes(); } })));
   } else if (n.type === 'rack-number') {
     body.append(el('div', { class: 'field wide' }, el('label', {}, 'Value'),
       el('input', { type: 'number', step: 'any', value: n.rackValue ?? 0,

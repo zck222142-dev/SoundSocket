@@ -125,6 +125,8 @@ public static class NodeTypes
     public const string RackCompare = "rack-compare";   // math: compares two numbers, gives a bool
     public const string RackCounter = "rack-counter";   // math: a number that goes up on each exec
     public const string RackNumber = "rack-number";     // math: a fixed number (set in Edit)
+    public const string RackDelay = "rack-delay";       // timing: waits, then runs the chain after it (seconds in Edit)
+    public const string RackRepeat = "rack-repeat";     // timing: runs the chain several times, with a gap (times and seconds in Edit)
 
     public static bool IsRackTrigger(string type) => type is RackKey or RackTimer;
     public static bool IsRackAction(string type) => type is RackMute or RackBypass or RackSwitch or RackRecord or RackFaderUp or RackFaderDown or RackSetSlider;
@@ -133,7 +135,7 @@ public static class NodeTypes
     /// <summary>The one output socket of a Rack block, as a Ports value (null: it has none).</summary>
     public static string? RackOutput(string type) => type switch
     {
-        RackKey or RackTimer or RackGate => Ports.Exec,
+        RackKey or RackTimer or RackGate or RackDelay or RackRepeat => Ports.Exec,
         RackAnd or RackOr or RackNot or RackPedalOn or RackCompare => Ports.Bool,
         RackCounter or RackNumber => Ports.Num,
         _ => null,
@@ -151,6 +153,8 @@ public static class NodeTypes
                 d["in"] = Ports.Exec; d["value"] = Ports.Num; break;
             case RackGate:
                 d["in"] = Ports.Exec; d["cond"] = Ports.Bool; break;
+            case RackDelay or RackRepeat:
+                d["in"] = Ports.Exec; break;
             case RackAnd or RackOr:
                 d["a"] = Ports.Bool; d["b"] = Ports.Bool; break;
             case RackNot:

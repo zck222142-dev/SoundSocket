@@ -46,7 +46,7 @@ public sealed partial class AppState
     {
         _workspace = scene;
         _rackNext.Clear(); // timers start again in the new scene
-        lock (_lock) _rackCounters.Clear(); // counters start at 0 in each scene
+        lock (_lock) { _rackCounters.Clear(); _rackWaits.Clear(); } // counters start at 0, and held-back parts don't carry over
         _settings.CurrentScene = scene.Id;
         _settings.Graph = scene.Graph;
         // Keybinds that point at pedals in another scene are dropped here, not in the other scene.

@@ -13,6 +13,15 @@ public static class RackCompareOps
 /// <summary>A value that a Rack wire sets on a pedal: prop is mute, bypass or level. Bool values are 1 or 0.</summary>
 public sealed record PedalSet(string NodeId, string Prop, double Value);
 
+/// <summary>
+/// Part of a chain that runs later: fire the exec output of NodeId, Times times in all, Interval seconds apart.
+/// A Delay is one fire after its wait; a Repeat is its first fire now plus the rest as waits.
+/// </summary>
+public sealed record RackWait(string NodeId, int Times, double Interval);
+
+/// <summary>What a run produced: the steps to do now, and the parts of the chain to run later.</summary>
+public sealed record RackRun(List<RackStep> Steps, List<RackWait> Waits);
+
 /// <summary>One thing a Rack chain does: run an action on a target, or set a slider to a number.</summary>
 public sealed record RackStep(string? Target, string? Action, double Level = 0);
 
@@ -31,16 +40,32 @@ public static class RackGraph
         public required GraphConfig G { get; init; }
         public required Dictionary<string, NodeConfig> By { get; init; }
         public required Dictionary<string, double> Counters { get; init; }
+        public List<RackWait> Waits { get; } = new();
     }
 
     /// <summary>Runs the chain wired from a trigger block and returns the steps in order. Counters change in place.</summary>
-    public static List<RackStep> Run(GraphConfig g, string triggerId, Dictionary<string, double> counters)
+    public static List<RackStep> Run(GraphConfig g, string triggerId, Dictionary<string, double> counters) =>
+        RunWithWaits(g, triggerId, counters).Steps;
+
+    /// <summary>Like Run, and also returns the parts of the chain that a Delay or Repeat holds back for later.</summary>
+    public static RackRun RunWithWaits(GraphConfig g, string triggerId, Dictionary<string, double> counters)
     {
         var ctx = Make(g, counters);
         var steps = new List<RackStep>();
         if (ctx.By.TryGetValue(triggerId, out var trig) && NodeTypes.IsRackTrigger(trig.Type))
             Exec(ctx, trig.Id, steps, 0);
-        return steps;
+        return new RackRun(steps, ctx.Waits);
+    }
+
+    /// <summary>Runs one held-back part of a chain when its time comes.</summary>
+    public static RackRun RunWait(GraphConfig g, RackWait wait, Dictionary<string, double> counters)
+    {
+        var ctx = Make(g, counters);
+        var steps = new List<RackStep>();
+        if (!ctx.By.TryGetValue(wait.NodeId, out var n)) return new RackRun(steps, ctx.Waits);
+        Exec(ctx, n.Id, steps, 0);
+        if (wait.Times > 1) ctx.Waits.Add(new RackWait(n.Id, wait.Times - 1, wait.Interval));
+        return new RackRun(steps, ctx.Waits);
     }
 
     /// <summary>The trigger blocks that start by key press, with their keys.</summary>
@@ -102,6 +127,15 @@ public static class RackGraph
                 break;
             case NodeTypes.RackGate when socket == "in":
                 if (Bool(c, n.Id, "cond", depth)) Exec(c, n.Id, steps, depth);
+                break;
+            case NodeTypes.RackDelay when socket == "in":
+                c.Waits.Add(new RackWait(n.Id, 1, Math.Clamp(double.IsNaN(n.RackSeconds) ? 1 : n.RackSeconds, 0, 86400)));
+                break;
+            case NodeTypes.RackRepeat when socket == "in":
+                int times = Math.Clamp((int)Math.Round(double.IsNaN(n.RackValue) ? 1 : n.RackValue), 1, 1000);
+                double every = Math.Clamp(double.IsNaN(n.RackSeconds) ? 1 : n.RackSeconds, 0.5, 86400);
+                Exec(c, n.Id, steps, depth); // the first fire is now
+                if (times > 1) c.Waits.Add(new RackWait(n.Id, times - 1, every));
                 break;
             case NodeTypes.RackCounter when socket == "inc":
                 c.Counters[n.Id] = (c.Counters.TryGetValue(n.Id, out var up) ? up : 0) + 1;

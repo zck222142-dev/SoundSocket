@@ -85,6 +85,43 @@ public class RackGraphTests
     }
 
     [TestMethod]
+    public void A_delay_holds_its_chain_back_until_it_is_run_later()
+    {
+        var g = Graph(
+            ("t", new NodeConfig { Type = NodeTypes.RackKey, RackKeys = "F4" }),
+            ("d", new NodeConfig { Type = NodeTypes.RackDelay, RackSeconds = 2 }),
+            ("a", new NodeConfig { Type = NodeTypes.RackMute, RackTarget = "mic" }));
+        g.Links.Add(Wire("w1", "t", "d", Ports.Exec, "in"));
+        g.Links.Add(Wire("w2", "d", "a", Ports.Exec, "in"));
+        var run = RackGraph.RunWithWaits(g, "t", new());
+        Assert.AreEqual(0, run.Steps.Count);
+        Assert.AreEqual(1, run.Waits.Count);
+        Assert.AreEqual(2.0, run.Waits[0].Interval);
+        var later = RackGraph.RunWait(g, run.Waits[0], new());
+        Assert.AreEqual(1, later.Steps.Count);
+        Assert.AreEqual(HotkeyActions.ToggleMute, later.Steps[0].Action);
+    }
+
+    [TestMethod]
+    public void A_repeat_runs_now_and_queues_the_rest()
+    {
+        var g = Graph(
+            ("t", new NodeConfig { Type = NodeTypes.RackKey, RackKeys = "F5" }),
+            ("r", new NodeConfig { Type = NodeTypes.RackRepeat, RackSeconds = 1, RackValue = 3 }),
+            ("a", new NodeConfig { Type = NodeTypes.RackMute, RackTarget = "mic" }));
+        g.Links.Add(Wire("w1", "t", "r", Ports.Exec, "in"));
+        g.Links.Add(Wire("w2", "r", "a", Ports.Exec, "in"));
+        var run = RackGraph.RunWithWaits(g, "t", new());
+        Assert.AreEqual(1, run.Steps.Count); // the first fire
+        Assert.AreEqual(1, run.Waits.Count);
+        Assert.AreEqual(2, run.Waits[0].Times); // two more to come
+        var second = RackGraph.RunWait(g, run.Waits[0], new());
+        Assert.AreEqual(1, second.Steps.Count);
+        Assert.AreEqual(1, second.Waits.Count);
+        Assert.AreEqual(1, second.Waits[0].Times);
+    }
+
+    [TestMethod]
     public void Settings_keep_only_wires_whose_kinds_match_their_sockets()
     {
         var g = Graph(
