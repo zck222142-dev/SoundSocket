@@ -84,11 +84,32 @@ public sealed partial class AppState
     }
 
     /// <summary>Makes a new, empty scene and switches to it. Other scenes are not changed.</summary>
-    public string CreateWorkspace(string? name)
+    /// <summary>The mode of the running scene.</summary>
+    public string CurrentMode { get { lock (_lock) return _workspace?.Mode ?? SceneModes.Normal; } }
+
+    /// <summary>Sets a scene's mode. The running scene's Rack rules start or stop at once.</summary>
+    public string SetSceneMode(string id, string? mode)
+    {
+        lock (_lock)
+        {
+            var scene = _workspaces.FirstOrDefault(s => s.Id == id);
+            if (scene == null) return "That scene is gone.";
+            scene.Mode = SceneModes.Clean(mode);
+            if (scene.Id == _workspace?.Id) SyncWorkspace();
+            try { SceneStore.Save(scene); }
+            catch (Exception e) { return $"Couldn't save the scene: {e.Message}"; }
+            _rackNext.Clear();
+            HotkeyProblems = Hotkeys.Apply(EffectiveHotkeys(_settings.Hotkeys)).ToList();
+            return scene.Mode == SceneModes.Rack ? $"\"{scene.Name}\" is a Rack scene (beta)." : $"\"{scene.Name}\" is a normal scene.";
+        }
+    }
+
+    public string CreateWorkspace(string? name, string? mode = null)
     {
         var scene = new SceneFile
         {
             Name = string.IsNullOrWhiteSpace(name) ? $"Scene {_workspaces.Count + 1}" : name.Trim(),
+            Mode = SceneModes.Clean(mode),
             Graph = new GraphConfig(),
             Skin = Skins.Clean(_settings.DefaultSkin),
             CustomColors = Skins.CleanColors(_settings.DefaultCustomColors),
@@ -176,7 +197,9 @@ public sealed partial class AppState
     }
 }
 
-public sealed record WorkspaceName(string? Name);
+public sealed record WorkspaceName(string? Name, string? Mode);
+
+public sealed record WorkspaceMode(string? Id, string? Mode);
 
 public sealed record WorkspaceId(string? Id);
 

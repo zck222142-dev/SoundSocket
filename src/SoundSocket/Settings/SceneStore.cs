@@ -19,8 +19,18 @@ public sealed class SceneFile
     public List<HotkeyBinding>? Hotkeys { get; set; }
     /// <summary>The look for this scene (see Skins). Set with "Set as global" to copy it to every scene.</summary>
     public string Skin { get; set; } = Skins.Classic;
+    /// <summary>"normal" or "rack" (see SceneModes). Rack blocks only run in a rack scene.</summary>
+    public string Mode { get; set; } = SceneModes.Normal;
     /// <summary>The colors of a custom look (only the slots the person changed).</summary>
     public Dictionary<string, string> CustomColors { get; set; } = new();
+}
+
+/// <summary>How a scene is used: Normal (pedals only) or Rack (beta: Rack blocks run too).</summary>
+public static class SceneModes
+{
+    public const string Normal = "normal";
+    public const string Rack = "rack";
+    public static string Clean(string? m) => m == Rack ? Rack : Normal;
 }
 
 public static class SceneStore
@@ -44,6 +54,7 @@ public static class SceneStore
                 s.Graph ??= GraphConfig.CreateDefault();
                 s.Skin = Skins.Clean(s.Skin);
                 s.CustomColors = Skins.CleanColors(s.CustomColors);
+                s.Mode = SceneModes.Clean(s.Mode);
                 result.Add(s);
             }
             catch (Exception e)

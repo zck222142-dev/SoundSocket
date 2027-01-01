@@ -24,8 +24,9 @@ public static class Endpoints
             instance = Instance,          // changes every time SoundSocket starts: open windows reload
             updateProblem = SoundSocket.Update.Updater.UpdateProblem,
             revision = state.Revision,
-            scenes = state.Workspaces.Select(s => new { id = s.Id, name = s.Name, skin = s.Skin, colors = s.CustomColors }),
+            scenes = state.Workspaces.Select(s => new { id = s.Id, name = s.Name, skin = s.Skin, colors = s.CustomColors, mode = s.Mode }),
             skin = state.CurrentSkin,
+            sceneMode = state.CurrentMode,
             customColors = state.CurrentColors,
             currentScene = state.CurrentWorkspaceId,
             platform = state.Backend.Name,
@@ -146,7 +147,8 @@ public static class Endpoints
 
         // Scenes: each one is its own setup. Switching or making a new one changes only what runs.
         api.MapPost("/scene/switch", (WorkspaceId r) => Results.Json(new { message = state.SwitchWorkspace(r.Id ?? "") }));
-        api.MapPost("/scene/new", (WorkspaceName r) => Results.Json(new { message = state.CreateWorkspace(r.Name) }));
+        api.MapPost("/scene/new", (WorkspaceName r) => Results.Json(new { message = state.CreateWorkspace(r.Name, r.Mode) }));
+        api.MapPost("/scene/mode", (WorkspaceMode r) => Results.Json(new { message = state.SetSceneMode(r.Id ?? "", r.Mode) }));
         api.MapPost("/scene/rename", (WorkspaceRename r) => Results.Json(new { message = state.RenameWorkspace(r.Id ?? "", r.Name) }));
         api.MapPost("/scene/skin", (WorkspaceSkin r) => Results.Json(new { message = state.SetSkin(r.Id ?? "", r.Skin, r.Global, r.Colors) }));
         api.MapPost("/scene/delete", (WorkspaceId r) => Results.Json(new { message = state.DeleteWorkspace(r.Id ?? "") }));

@@ -390,9 +390,11 @@ function renderNodes() {
 /** A Rack block: a name, a one-line summary, and its socket. Settings open from the ⚙ button. */
 function rackEl(n, div) {
   const t = TYPES[n.type];
-  div.append(el('div', { class: 'node-head' },
+  const head = el('div', { class: 'node-head' },
     el('span', { class: 'node-title' }, `${t.icon} ${n.name || t.label}`),
-    el('button', { class: 'icon-btn', title: 'Settings', onclick: e => { e.stopPropagation(); openSide('fx', n.id); } }, '⚙')));
+    el('button', { class: 'icon-btn', title: 'Settings', onclick: e => { e.stopPropagation(); openSide('fx', n.id); } }, '⚙'));
+  head.addEventListener('mousedown', e => startDrag(e, n, div)); // same drag as every pedal
+  div.append(head);
   div.append(el('div', { class: 'rack-sum' }, rackSummary(n)));
   if (hasIn(n.type)) div.append(el('div', { class: 'port in rackport', title: 'Wire a trigger block in here' }));
   if (hasOut(n.type)) div.append(el('div', { class: 'port out rackport', title: 'Drag to an action block', onmousedown: e => startWire(e, n) }));
@@ -873,7 +875,7 @@ let dockCat = null;
 function buildDock() {
   const src = $('#pedal-src'), panel = $('#dock-panel'), chips = $('#dock-chips');
   for (const [id, name, types] of DOCK_CATS) {
-    const body = el('div', { class: 'cat-body hidden', 'data-cat': id });
+    const body = el('div', { class: 'cat-body hidden' + (id === 'rack' ? ' rack-only' : ''), 'data-cat': id });
     for (const t of types) {
       const orig = src.querySelector(`.add[data-type="${t}"]`);
       if (!orig) continue;
@@ -883,13 +885,14 @@ function buildDock() {
     }
     if (id === 'tools') body.append(src.querySelector('.help'));
     panel.append(body);
-    chips.append(el('div', { class: 'chip', 'data-cat': id },
+    chips.append(el('div', { class: 'chip' + (id === 'rack' ? ' rack-only' : ''), 'data-cat': id },
       el('span', { class: 'chip-name', onclick: () => toggleDock(id) }, name),
       el('button', { class: 'chip-arrow', title: `Show or hide ${name}`, onclick: () => toggleDock(id) }, '▲')));
   }
 }
 function toggleDock(id) { dockCat = dockCat === id ? null : id; renderDock(); }
 function renderDock() {
+  if (dockCat === 'rack' && !document.body.classList.contains('rack-mode')) dockCat = null; // Rack only in rack scenes
   $('#dock').classList.toggle('open', !!dockCat);
   document.querySelectorAll('.cat-body').forEach(b => b.classList.toggle('hidden', b.dataset.cat !== dockCat));
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.cat === dockCat));
@@ -1936,6 +1939,7 @@ async function pollState() {
   try {
     ST = await api('/state');
     document.body.dataset.skin = ST.skin || 'classic';
+    document.body.classList.toggle('rack-mode', ST.sceneMode === 'rack');
     applyCustomColors(ST.skin === 'custom' ? ST.customColors : null);
   } catch {
     $('#engine-pill').textContent = 'Not connected';
@@ -2587,7 +2591,8 @@ function renderSceneList(body) {
   body.append(el('button', { class: 'btn small', title: 'Make a new, empty scene. Other scenes are not changed.', onclick: async () => {
     const name = prompt('Name the new scene (e.g. Gaming, Streaming)', `Scene ${((ST && ST.scenes) || []).length + 1}`);
     if (name === null) return;
-    const r = await api('/scene/new', 'POST', { name: name.trim() });
+    const rack = confirm('Make this a Rack scene (beta)?\n\nOK = Rack: Trigger and Action blocks run in this scene.\nCancel = Normal: pedals only.');
+    const r = await api('/scene/new', 'POST', { name: name.trim(), mode: rack ? 'rack' : 'normal' });
     toast(r.message);
     pollState();
   } }, '＋ Scene'));
@@ -2595,6 +2600,14 @@ function renderSceneList(body) {
   body.append(el('div', { class: 'note' }, 'Looks are beta. Classic is the one you know; the others are still being tuned.'));
   (ST && ST.scenes || []).forEach(ws => {
     body.append(el('div', { class: 'section' },
+      el('div', { class: 'list-row' }, el('span', {}, 'Mode'),
+        el('select', { title: 'Normal: pedals only. Rack (beta): Rack blocks run too.', onchange: async e => {
+          const r = await api('/scene/mode', 'POST', { id: ws.id, mode: e.target.value });
+          toast(r.message);
+          pollState();
+        } },
+          el('option', { value: 'normal', selected: ws.mode !== 'rack' }, 'Normal'),
+          el('option', { value: 'rack', selected: ws.mode === 'rack' }, 'Rack (beta)'))),
       el('div', { class: 'list-row' },
         el('select', { title: 'Look for this scene', onchange: async e => {
           const r = await api('/scene/skin', 'POST', { id: ws.id, skin: e.target.value, global: false });
@@ -2759,6 +2772,7 @@ function showWizard() {
   const close = () => { m.classList.add('hidden'); m.innerHTML = ''; };
   const finish = build => {
     S.mode = mode;
+    if (ST && ST.currentScene) api('/scene/mode', 'POST', { id: ST.currentScene, mode: mode === 'rack' ? 'rack' : 'normal' }); // the first scene takes the choice
     if (build) buildFromWizard({ mic: mic.value || null, head: head.value || null, cleanup: cleanup.checked, discord: discord.checked, hear: hear.checked, soundboard: sb.checked });
     S.setupDone = true;
     save();

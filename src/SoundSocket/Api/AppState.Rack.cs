@@ -19,6 +19,7 @@ public sealed partial class AppState
     {
         var list = hotkeys.ToList();
         lock (_lock)
+            if (_workspace?.Mode == SceneModes.Rack)
             foreach (var r in RackRules.FromGraph(_settings.Graph))
                 if (r.Trigger == RackTriggers.Hotkey && r.Keys != null)
                     list.Add(new HotkeyBinding { Keys = r.Keys, Action = r.Action, Target = r.Target });
@@ -31,7 +32,7 @@ public sealed partial class AppState
         var due = new List<RackRule>();
         lock (_lock)
         {
-            if (_workspace == null) return;
+            if (_workspace == null || _workspace.Mode != SceneModes.Rack) return;
             var now = DateTime.UtcNow;
             var live = new HashSet<string>();
             foreach (var r in RackRules.FromGraph(_settings.Graph))
