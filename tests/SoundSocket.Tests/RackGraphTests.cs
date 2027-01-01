@@ -36,6 +36,7 @@ public class RackGraphTests
             ("cond", new NodeConfig { Type = NodeTypes.RackPedalOn, RackTarget = "p" }),
             ("a", new NodeConfig { Type = NodeTypes.RackMute, RackTarget = "mic" }),
             ("p", new NodeConfig { Type = NodeTypes.Fader, Bypass = false }));
+        g.Nodes.Single(n => n.Id == "p").Fx.Fader.Level = 0; // a Slider starts at 1 by default, which is on
         g.Links.Add(Wire("w1", "t", "gate", Ports.Exec, "in"));
         g.Links.Add(Wire("w2", "cond", "gate", Ports.Bool, "cond"));
         g.Links.Add(Wire("w3", "gate", "a", Ports.Exec, "in"));
