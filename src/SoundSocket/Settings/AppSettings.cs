@@ -41,8 +41,6 @@ public sealed class AppSettings
 
     /// <summary>The setup wizard has been run (or the user skipped it).</summary>
     public bool SetupDone { get; set; }
-    /// <summary>How you chose to use SoundSocket on first run: "normal" (recommended) or "rack" (beta).</summary>
-    public string Mode { get; set; } = "normal";
     /// <summary>The look new scenes start with. "Set as global" changes it.</summary>
     public string DefaultSkin { get; set; } = Skins.Classic;
     /// <summary>The custom colors new scenes start with, when DefaultSkin is custom.</summary>

@@ -395,16 +395,17 @@ function renderNodes() {
   if (eqx) { const nn = nodeById(eqx.n.id); if (!nn || nn.type !== 'eq') closeEqEditor(); else if (nn !== eqx.n) { eqx.n = nn; nn.fx.eq.bands.forEach(bandDefaults); renderEqPanel(); drawEqx(); } }
 }
 
-/** A Rack block: a name, a one-line summary, and its socket. Settings open from ⚙; ✕ removes it. */
+/** A Rack block: a name, a one-line summary, and its socket. Edit opens its settings; ✕ removes it. */
 function rackEl(n, div) {
   const t = TYPES[n.type];
   const head = el('div', { class: 'node-head' },
     el('span', { class: 'node-title' }, `${t.icon} ${n.name || t.label}`),
-    el('button', { class: 'icon-btn', title: 'Settings', onclick: e => { e.stopPropagation(); openSide('fx', n.id); } }, '⚙'),
     el('button', { class: 'icon-btn', title: 'Remove', onclick: e => { e.stopPropagation(); removeNode(n.id); } }, '✕'));
   head.addEventListener('mousedown', e => startDrag(e, n, div)); // same drag as every pedal
   div.append(head);
   div.append(el('div', { class: 'rack-sum' }, rackSummary(n)));
+  div.append(el('div', { class: 'foot' },
+    el('button', { class: 'toggle', onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Edit')));
   if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: 'Wire a trigger in here' }));
   if (hasOut(n.type)) div.append(el('div', { class: 'port out', title: 'Drag to an action block', onmousedown: e => startWire(e, n) }));
   return div;
@@ -877,16 +878,15 @@ const DOCK_CATS = [
   ['dynamics', 'Dynamics', ['compressor', 'limiter', 'leveler', 'ducker']],
   ['effects', 'Effects', ['eq', 'stereo', 'delay', 'reverb', 'pitch', 'modulation', 'distortion', 'spectrum']],
   ['routing', 'Routing', ['gain', 'switch', 'fader', 'output', 'recorder', 'replay', 'micsend']],
-  ['triggers', 'Triggers', ['rack-key', 'rack-timer']],
-  ['actions', 'Actions', ['rack-mute', 'rack-bypass', 'rack-switch', 'rack-record', 'rack-faderup', 'rack-faderdown']],
+  ['rack', 'Rack (beta)', ['rack-key', 'rack-timer', 'rack-mute', 'rack-bypass', 'rack-switch', 'rack-record', 'rack-faderup', 'rack-faderdown']],
   ['tools', 'Tools', ['note', 'group']],
 ];
-const RACK_CATS = ['triggers', 'actions']; // shown only in Rack scenes
+const RACK_CATS = ['rack'];
 let dockCat = null;
 function buildDock() {
   const src = $('#pedal-src'), panel = $('#dock-panel'), chips = $('#dock-chips');
   for (const [id, name, types] of DOCK_CATS) {
-    const body = el('div', { class: 'cat-body hidden' + (RACK_CATS.includes(id) ? ' rack-only' : ''), 'data-cat': id });
+    const body = el('div', { class: 'cat-body hidden', 'data-cat': id });
     for (const t of types) {
       const orig = src.querySelector(`.add[data-type="${t}"]`);
       if (!orig) continue;
@@ -896,14 +896,13 @@ function buildDock() {
     }
     if (id === 'tools') body.append(src.querySelector('.help'));
     panel.append(body);
-    chips.append(el('div', { class: 'chip' + (RACK_CATS.includes(id) ? ' rack-only' : ''), 'data-cat': id },
+    chips.append(el('div', { class: 'chip', 'data-cat': id },
       el('span', { class: 'chip-name', onclick: () => toggleDock(id) }, name),
       el('button', { class: 'chip-arrow', title: `Show or hide ${name}`, onclick: () => toggleDock(id) }, '▲')));
   }
 }
 function toggleDock(id) { dockCat = dockCat === id ? null : id; renderDock(); }
 function renderDock() {
-  if (RACK_CATS.includes(dockCat) && !document.body.classList.contains('rack-mode')) dockCat = null; // Rack only in rack scenes
   $('#dock').classList.toggle('open', !!dockCat);
   document.querySelectorAll('.cat-body').forEach(b => b.classList.toggle('hidden', b.dataset.cat !== dockCat));
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.cat === dockCat));
@@ -1939,7 +1938,6 @@ async function pollState() {
   try {
     ST = await api('/state');
     document.body.dataset.skin = ST.skin || 'classic';
-    document.body.classList.toggle('rack-mode', ST.sceneMode === 'rack');
     applyCustomColors(ST.skin === 'custom' ? ST.customColors : null);
   } catch {
     $('#engine-pill').textContent = 'Not connected';
@@ -2591,8 +2589,7 @@ function renderSceneList(body) {
   body.append(el('button', { class: 'btn small', title: 'Make a new, empty scene. Other scenes are not changed.', onclick: async () => {
     const name = prompt('Name the new scene (e.g. Gaming, Streaming)', `Scene ${((ST && ST.scenes) || []).length + 1}`);
     if (name === null) return;
-    const rack = confirm('Make this a Rack scene (beta)?\n\nOK = Rack: Trigger and Action blocks run in this scene.\nCancel = Normal: pedals only.');
-    const r = await api('/scene/new', 'POST', { name: name.trim(), mode: rack ? 'rack' : 'normal' });
+    const r = await api('/scene/new', 'POST', { name: name.trim() });
     toast(r.message);
     pollState();
   } }, '＋ Scene'));
@@ -2600,14 +2597,6 @@ function renderSceneList(body) {
   body.append(el('div', { class: 'note' }, 'Looks are beta. Classic is the one you know; the others are still being tuned.'));
   (ST && ST.scenes || []).forEach(ws => {
     body.append(el('div', { class: 'section' },
-      el('div', { class: 'list-row' }, el('span', {}, 'Mode'),
-        el('select', { title: 'Normal: pedals only. Rack (beta): Rack blocks run too.', onchange: async e => {
-          const r = await api('/scene/mode', 'POST', { id: ws.id, mode: e.target.value });
-          toast(r.message);
-          pollState();
-        } },
-          el('option', { value: 'normal', selected: ws.mode !== 'rack' }, 'Normal'),
-          el('option', { value: 'rack', selected: ws.mode === 'rack' }, 'Rack (beta)'))),
       el('div', { class: 'list-row' },
         el('select', { title: 'Look for this scene', onchange: async e => {
           const r = await api('/scene/skin', 'POST', { id: ws.id, skin: e.target.value, global: false });
@@ -2753,26 +2742,8 @@ function showWizard() {
       D.vbCablePackage ? el('button', { class: 'btn small accent', onclick: async () => { await installVbCable(); refreshVb(); } }, 'Install VB-Cable') : 'Get it from vb-cable.com.');
   };
   refreshVb();
-  // How you want to use SoundSocket. Normal is the one we recommend the first time. Rack is still in beta.
-  let mode = S.mode === 'rack' ? 'rack' : 'normal';
-  const modes = {
-    normal: { label: 'Normal (recommended)', text: 'One board of pedals. Start here: it is the simplest way to send audio around your PC.' },
-    rack: { label: 'Rack (Beta)', text: 'Chains of logic: triggers, timers and gates that control your pedals. Still in beta, so expect rough edges.' },
-  };
-  const tabs = el('div', { class: 'list-row' });
-  const modeText = el('div', { class: 'note' });
-  const drawModes = () => {
-    tabs.innerHTML = '';
-    for (const k of ['normal', 'rack'])
-      tabs.append(el('button', { class: `btn small ${mode === k ? 'accent' : ''}`, title: modes[k].text,
-        onclick: () => { mode = k; drawModes(); } }, modes[k].label));
-    modeText.textContent = modes[mode].text;
-  };
-  drawModes();
   const close = () => { m.classList.add('hidden'); m.innerHTML = ''; };
   const finish = build => {
-    S.mode = mode;
-    if (ST && ST.currentScene) api('/scene/mode', 'POST', { id: ST.currentScene, mode: mode === 'rack' ? 'rack' : 'normal' }); // the first scene takes the choice
     if (build) buildFromWizard({ mic: mic.value || null, head: head.value || null, cleanup: cleanup.checked, discord: discord.checked, hear: hear.checked, soundboard: sb.checked });
     S.setupDone = true;
     save();
@@ -2782,7 +2753,6 @@ function showWizard() {
   m.append(el('div', { class: 'modal-card' },
     el('h2', {}, '👋 Welcome to SoundSocket'),
     el('p', { class: 'muted' }, 'Answer a few questions and SoundSocket builds your board. You can change everything afterwards.'),
-    el('div', { class: 'field wide' }, el('label', {}, 'How do you want to use SoundSocket?'), tabs, modeText),
     el('div', { class: 'field wide' }, el('label', {}, '🎤 Your microphone'), mic),
     el('div', { class: 'field wide' }, el('label', {}, '🎧 Your headphones'), head),
     el('label', { class: 'check' }, cleanup, 'Clean up my mic (removes background noise, cuts it when I\'m not talking)'),

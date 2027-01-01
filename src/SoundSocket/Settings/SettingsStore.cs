@@ -173,7 +173,6 @@ public sealed class SettingsStore
         s.Graph.Nodes ??= [];
         s.Graph.Links ??= [];
         s.Hotkeys ??= [];
-        s.Mode = s.Mode == "rack" ? "rack" : "normal";
         s.DefaultSkin = Skins.Clean(s.DefaultSkin);
         s.DefaultCustomColors = Skins.CleanColors(s.DefaultCustomColors);
         s.VirtualDevices ??= [];

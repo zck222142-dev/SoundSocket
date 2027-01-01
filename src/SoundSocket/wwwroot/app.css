@@ -462,5 +462,3 @@ body[data-skin="techno"] { --bg: #05060a; --panel: #0b0d16; --panel-2: #11142a; 
 /* Rack blocks */
 .rack-sum { padding: 8px 12px 12px; font-size: 12px; color: var(--muted); }
 
-/* Rack only shows in Rack scenes */
-body:not(.rack-mode) .rack-only { display: none !important; }
