@@ -460,5 +460,4 @@ body[data-skin="techno"] { --bg: #05060a; --panel: #0b0d16; --panel-2: #11142a; 
 .set-pane { flex: 1; min-width: 0; }
 
 /* Rack blocks */
-.rack-sum { padding: 8px 12px 12px; font-size: 12px; color: var(--muted); }
 

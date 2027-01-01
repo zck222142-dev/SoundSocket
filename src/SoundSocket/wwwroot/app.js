@@ -403,9 +403,11 @@ function rackEl(n, div) {
     el('button', { class: 'icon-btn', title: 'Remove', onclick: e => { e.stopPropagation(); removeNode(n.id); } }, '✕'));
   head.addEventListener('mousedown', e => startDrag(e, n, div)); // same drag as every pedal
   div.append(head);
-  div.append(el('div', { class: 'rack-sum' }, rackSummary(n)));
-  div.append(el('div', { class: 'foot' }, el('span', { class: 'label' }),
-    el('button', { class: 'toggle', onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Edit')));
+  const body = el('div', { class: 'node-body' }, // same padding and footer row as the pedals
+    el('div', { class: 'note' }, rackSummary(n)),
+    el('div', { class: 'foot' }, el('span', { class: 'label' }),
+      el('button', { class: 'toggle', onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Edit')));
+  div.append(body);
   if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: 'Wire a trigger in here' }));
   if (hasOut(n.type)) div.append(el('div', { class: 'port out', title: 'Drag to an action block', onmousedown: e => startWire(e, n) }));
   return div;
