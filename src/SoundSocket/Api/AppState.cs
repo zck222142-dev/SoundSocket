@@ -91,9 +91,7 @@ public sealed partial class AppState : IDisposable
             Engine.Apply(incoming);
 
             // Rack blocks on the canvas change the keys too, so compare the rules as well.
-            var oldRack = RackRules.FromGraph(old.Graph);
-            var newRack = RackRules.FromGraph(incoming.Graph);
-            bool rackSame = System.Text.Json.JsonSerializer.Serialize(oldRack) == System.Text.Json.JsonSerializer.Serialize(newRack);
+            bool rackSame = RackGraph.Signature(old.Graph) == RackGraph.Signature(incoming.Graph);
             if (!rackSame) RackChanged();
             if (!SameHotkeys(old.Hotkeys, incoming.Hotkeys) || !rackSame)
                 HotkeyProblems = Hotkeys.Apply(EffectiveHotkeys(incoming.Hotkeys)).ToList();
@@ -176,6 +174,9 @@ public sealed partial class AppState : IDisposable
             case HotkeyActions.Restart:
                 RestartEngine();
                 return "Audio engine restarted.";
+
+            case HotkeyActions.RunRack:
+                return RunRackTrigger(target);
 
             case HotkeyActions.Record:
                 if (!Engine.HasRecorder) return "Add a Recorder node and wire something into it first.";

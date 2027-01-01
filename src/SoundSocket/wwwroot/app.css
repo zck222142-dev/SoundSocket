@@ -461,3 +461,10 @@ body[data-skin="techno"] { --bg: #05060a; --panel: #0b0d16; --panel-2: #11142a; 
 
 /* Rack blocks */
 
+/* Rack sockets and wires: one colour per kind (exec = chain, bool = true/false, num = number) */
+.port.rk-exec { background: #e2e8f0; }
+.port.rk-bool { background: #f6ad55; }
+.port.rk-num { background: #63b3ed; }
+#wires path.rk-exec { stroke: #e2e8f0; }
+#wires path.rk-bool { stroke: #f6ad55; }
+#wires path.rk-num { stroke: #63b3ed; }

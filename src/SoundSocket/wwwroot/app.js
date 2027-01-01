@@ -192,15 +192,36 @@ const TYPES = {
   'rack-record':   { label: 'Record',      icon: '⏺', kind: 'rack' },
   'rack-faderup':  { label: 'Slider up',   icon: '⬆', kind: 'rack' },
   'rack-faderdown':{ label: 'Slider down', icon: '⬇', kind: 'rack' },
+  'rack-setslider':{ label: 'Set slider to', icon: '🎚', kind: 'rack' },
+  'rack-and':      { label: 'AND',         icon: '∧', kind: 'rack' },
+  'rack-or':       { label: 'OR',          icon: '∨', kind: 'rack' },
+  'rack-not':      { label: 'NOT',         icon: '¬', kind: 'rack' },
+  'rack-gate':     { label: 'Gate',        icon: '⊳', kind: 'rack' },
+  'rack-pedalon':  { label: 'Pedal is on?', icon: '💡', kind: 'rack' },
+  'rack-compare':  { label: 'Compare',     icon: '⚖', kind: 'rack' },
+  'rack-counter':  { label: 'Counter',     icon: '🔢', kind: 'rack' },
+  'rack-number':   { label: 'Number',      icon: '#', kind: 'rack' },
 };
-/** Rack blocks: they wire to each other through their own socket, and the audio never sees them. */
+/** Rack blocks: they wire to each other through typed sockets (exec, bool, num); the audio never sees them. */
+/** One output socket per Rack block: its kind. Mirrors NodeTypes.RackOutput in the backend. */
+const RACK_OUT = { 'rack-key': 'exec', 'rack-timer': 'exec', 'rack-gate': 'exec', 'rack-and': 'bool', 'rack-or': 'bool', 'rack-not': 'bool', 'rack-pedalon': 'bool', 'rack-compare': 'bool', 'rack-counter': 'num', 'rack-number': 'num' };
+/** Input sockets of each Rack block: socket name to the kind it takes. Mirrors NodeTypes.RackInputs. */
+const RACK_IN = {
+  'rack-mute': { in: 'exec' }, 'rack-bypass': { in: 'exec' }, 'rack-switch': { in: 'exec' }, 'rack-record': { in: 'exec' },
+  'rack-faderup': { in: 'exec' }, 'rack-faderdown': { in: 'exec' }, 'rack-setslider': { in: 'exec', value: 'num' },
+  'rack-gate': { in: 'exec', cond: 'bool' }, 'rack-and': { a: 'bool', b: 'bool' }, 'rack-or': { a: 'bool', b: 'bool' },
+  'rack-not': { a: 'bool' }, 'rack-compare': { a: 'num', b: 'num' }, 'rack-counter': { inc: 'exec', reset: 'exec' },
+};
+const RACK_KIND_WORD = { exec: 'a chain step', bool: 'true or false', num: 'a number' };
 const isRackTrigger = type => type === 'rack-key' || type === 'rack-timer';
-const isRack = type => type.startsWith('rack-');
-const isRackAction = type => isRack(type) && !isRackTrigger(type);
-/** The keybind action each Rack action block runs. */
+const isRack = type => !!RACK_OUT[type] || !!RACK_IN[type];
+const isRackAction = type => ['rack-mute', 'rack-bypass', 'rack-switch', 'rack-record', 'rack-faderup', 'rack-faderdown', 'rack-setslider'].includes(type);
+/** The keybind action each Rack action block runs (Set slider does its own work). */
 const RACK_ACTION_OF = { 'rack-mute': 'mute', 'rack-bypass': 'bypass', 'rack-switch': 'switch', 'rack-record': 'record', 'rack-faderup': 'faderup', 'rack-faderdown': 'faderdown' };
-const hasOut = type => !!TYPES[type] && (TYPES[type].kind === 'src' || TYPES[type].kind === 'fx' || type === 'replay' || isRackTrigger(type)); // socket on the right (a replay plays its takes out of it)
-const hasIn = type => !!TYPES[type] && (TYPES[type].kind === 'fx' || TYPES[type].kind === 'dst' || isRackAction(type));  // socket on the left
+/** Where each socket sits, from the top of a block: the header is 23 px, sockets are 22 px apart. */
+const rackSlotY = (type, slot) => 23 + 22 * Math.max(0, Object.keys(RACK_IN[type] || {}).indexOf(slot));
+const hasOut = type => !!TYPES[type] && (TYPES[type].kind === 'src' || TYPES[type].kind === 'fx' || type === 'replay' || !!RACK_OUT[type]); // socket on the right (a replay plays its takes out of it)
+const hasIn = type => !!TYPES[type] && (TYPES[type].kind === 'fx' || TYPES[type].kind === 'dst' || !!RACK_IN[type]);  // socket on the left
 /** Pedals with a second input socket: the Ducker's trigger, the echo canceller's speakers. */
 const hasSide = type => type === 'ducker' || type === 'echocancel';
 const isDecoration = type => !!TYPES[type] && (TYPES[type].kind === 'note' || TYPES[type].kind === 'group');
@@ -408,16 +429,30 @@ function rackEl(n, div) {
     el('div', { class: 'foot' }, el('span', { class: 'label' }),
       el('button', { class: 'toggle', onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Edit')));
   div.append(body);
-  if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: 'Wire a trigger in here' }));
-  if (hasOut(n.type)) div.append(el('div', { class: 'port out', title: 'Drag to an action block', onmousedown: e => startWire(e, n) }));
+  // Input sockets, one per slot, stacked down the left edge (rackSlotY matches this spacing).
+  Object.entries(RACK_IN[n.type] || {}).forEach(([slot, kind], i) => {
+    const port = el('div', { class: `port in rk-${kind}`, title: `${slot}: ${RACK_KIND_WORD[kind]}`, 'data-slot': slot });
+    port.style.top = (15 + 22 * i) + 'px';
+    div.append(port);
+  });
+  if (RACK_OUT[n.type]) div.append(el('div', { class: `port out rk-${RACK_OUT[n.type]}`, title: `Drag to a block: ${RACK_KIND_WORD[RACK_OUT[n.type]]}`, onmousedown: e => startWire(e, n) }));
   return div;
 }
 function rackSummary(n) {
   if (n.type === 'rack-key') return n.rackKeys ? `Key: ${n.rackKeys}` : 'No key yet. Press Edit to set one.';
   if (n.type === 'rack-timer') return `Every ${n.rackSeconds || 10} s`;
+  if (n.type === 'rack-number') return `Number: ${n.rackValue ?? 0}`;
+  if (n.type === 'rack-compare') return `A ${RACK_OPS.find(o => o[0] === (n.rackOp || 'gt'))?.[1] || '>'} B`;
+  if (n.type === 'rack-counter') return 'Counts up each time it is reached';
+  if (n.type === 'rack-gate') return 'Passes the chain while Cond is true';
+  if (n.type === 'rack-and' || n.type === 'rack-or' || n.type === 'rack-not') return TYPES[n.type].label + ' of its inputs';
   const target = n.rackTarget ? (nodeById(n.rackTarget) || {}).name : null;
+  if (n.type === 'rack-pedalon') return `On: ${target || 'pick a pedal in Edit'}`;
+  if (n.type === 'rack-setslider') return `Set ${target || 'a slider'} to its number`;
   return `${ACTIONS[RACK_ACTION_OF[n.type]] || TYPES[n.type].label}${target ? ' → ' + target : ''}`;
 }
+/** Compare operators: the value stored on the block, and how it reads. */
+const RACK_OPS = [['gt', '>'], ['lt', '<'], ['ge', '≥'], ['le', '≤'], ['eq', '='], ['ne', '≠']];
 
 function nodeEl(n) {
   const t = TYPES[n.type] || TYPES.input;
@@ -797,6 +832,8 @@ function addNode2(type, extra, at) {
   if (type === 'soundboard') n.clips = [];
   if (type === 'rack-key') n.rackKeys = null;
   if (type === 'rack-timer') n.rackSeconds = 10;
+  if (type === 'rack-number') n.rackValue = 0;
+  if (type === 'rack-compare') n.rackOp = 'gt';
   if (isRackAction(type)) n.rackTarget = null;
   if (type === 'group') { n.name = 'Group' + (same ? ` ${same + 1}` : ''); n.width = 440; n.height = 280; }
   if (type === 'micsend') {
@@ -880,10 +917,12 @@ const DOCK_CATS = [
   ['dynamics', 'Dynamics', ['compressor', 'limiter', 'leveler', 'ducker']],
   ['effects', 'Effects', ['eq', 'stereo', 'delay', 'reverb', 'pitch', 'modulation', 'distortion', 'spectrum']],
   ['routing', 'Routing', ['gain', 'switch', 'fader', 'output', 'recorder', 'replay', 'micsend']],
-  ['rack', 'Rack (beta)', ['rack-key', 'rack-timer', 'rack-mute', 'rack-bypass', 'rack-switch', 'rack-record', 'rack-faderup', 'rack-faderdown']],
+  ['rack-triggers', 'Rack: triggers', ['rack-key', 'rack-timer']],
+  ['rack-actions', 'Rack: actions', ['rack-mute', 'rack-bypass', 'rack-switch', 'rack-record', 'rack-faderup', 'rack-faderdown', 'rack-setslider']],
+  ['rack-logic', 'Rack: logic', ['rack-and', 'rack-or', 'rack-not', 'rack-gate', 'rack-pedalon']],
+  ['rack-math', 'Rack: math', ['rack-compare', 'rack-counter', 'rack-number']],
   ['tools', 'Tools', ['note', 'group']],
 ];
-const RACK_CATS = ['rack'];
 let dockCat = null;
 function buildDock() {
   const src = $('#pedal-src'), panel = $('#dock-panel'), chips = $('#dock-chips');
@@ -1026,7 +1065,7 @@ function startDrag(e, n, div) {
 
 const portPos = (n, out, port) => ({
   x: n.x + (out ? NODE_W + 1 : -1),
-  y: n.y + (out && isFlipFlop(n) ? (port === 'out2' ? 103 : 63) : port === 'side' ? 53 : 23),
+  y: n.y + (out && isFlipFlop(n) ? (port === 'out2' ? 103 : 63) : port === 'side' ? 53 : (!out && isRack(n.type) && port) ? rackSlotY(n.type, port) : 23),
 });
 function pathD(a, b) {
   const dx = Math.max(60, Math.abs(b.x - a.x) / 2);
@@ -1117,7 +1156,8 @@ function drawWires() {
     const a = nodeById(l.from);
     // flip/flop: the output that isn't playing is drawn faded
     const idle = isFlipFlop(a) && ((l.fromPort === 'out2') === a.fx.switch.on);
-    const cls = `${l.toPort === 'side' ? 'side' : ''} ${l.muted ? 'muted' : ''} ${idle ? 'idle' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}`;
+    const kindCls = ['exec', 'bool', 'num'].includes(l.fromPort) ? 'rk-' + l.fromPort : ''; // Rack wires: colour by kind
+    const cls = `${l.toPort === 'side' ? 'side' : ''} ${kindCls} ${l.muted ? 'muted' : ''} ${idle ? 'idle' : ''} ${sel && sel.kind === 'link' && sel.id === l.id ? 'selected' : ''}`;
     let own = '', full = '', shared = false;
     for (let i = 0; i < pts.length - 1; i++) {
       const d = segD(pts, i);
@@ -1289,7 +1329,7 @@ function startPointDrag(e, pt) {
 function startWire(e, n, fromPort = null) {
   e.stopPropagation();
   e.preventDefault();
-  if (isRackTrigger(n.type)) fromPort = 'rack';
+  if (isRack(n.type)) fromPort = RACK_OUT[n.type] || null; // a Rack block's output is its kind: exec, bool or num
   const svg = $('#wires');
   const temp = svgEl('path', { class: 'temp' });
   svg.append(temp);
@@ -1305,16 +1345,25 @@ function startWire(e, n, fromPort = null) {
     const to = nodeById(nodeDiv.dataset.id);
     if (!to || to.id === n.id) return;
     if (!hasIn(to.type)) { toast('That one has no input. Wires go into pedals (🚪 🎚 🗜 🧱) or destinations (🎧 ⏺).'); return; }
-    const fromRack = isRackTrigger(n.type), toRack = isRackAction(to.type);
-    if (fromRack !== toRack) { toast(fromRack ? 'A trigger block only wires to an action block.' : 'Action blocks only take wires from trigger blocks.'); return; }
+    const fromRack = isRack(n.type), toRack = isRack(to.type);
+    if (fromRack !== toRack) { toast('Rack blocks only wire to other Rack blocks.'); return; }
     if (reaches(to.id, n.id)) { toast('That would make a loop, so it wasn\'t connected.'); return; }
+    let rackSocket = null;
+    if (fromRack) {
+      // A Rack wire joins the same kind of socket: the nearest one of that kind on the block you drop on.
+      const kind = RACK_OUT[n.type];
+      const socks = Object.entries(RACK_IN[to.type] || {}).filter(([, k]) => k === kind).map(([slot]) => slot);
+      if (!socks.length) { toast(`${TYPES[to.type].label} doesn't take ${RACK_KIND_WORD[kind] || 'that'}.`); return; }
+      const localY = toWorld(ev.clientX, ev.clientY).y - to.y;
+      rackSocket = socks.reduce((best, slot) => Math.abs(localY - rackSlotY(to.type, slot)) < Math.abs(localY - rackSlotY(to.type, best)) ? slot : best, socks[0]);
+    }
     // Ducker: dropping on (or next to) the pink socket wires the trigger.
     let toPort = null;
     if (hasSide(to.type)) {
       const localY = toWorld(ev.clientX, ev.clientY).y - to.y;
       if (target.closest('.port.trig') || (!target.closest('.port.in') && localY > 38 && localY < 72)) toPort = 'side';
     }
-    if (fromRack) toPort = 'rack';
+    if (fromRack) toPort = rackSocket;
     if (S.graph.links.some(l => l.from === n.id && l.to === to.id && (l.toPort || null) === toPort && (l.fromPort || null) === fromPort)) return;
     const link = { id: uid(), from: n.id, to: to.id, gainDb: 0, muted: false, toPort, fromPort };
     S.graph.links.push(link);
@@ -1396,6 +1445,21 @@ function renderRackSide(body, n) {
     body.append(el('div', { class: 'field wide' }, el('label', {}, 'Every (seconds)'),
       el('input', { type: 'number', min: 0.5, step: 0.5, value: n.rackSeconds || 10,
         onchange: e => { n.rackSeconds = Math.max(0.5, +e.target.value || 10); save(); renderNodes(); } })));
+  } else if (n.type === 'rack-number') {
+    body.append(el('div', { class: 'field wide' }, el('label', {}, 'Value'),
+      el('input', { type: 'number', step: 'any', value: n.rackValue ?? 0,
+        onchange: e => { n.rackValue = +e.target.value || 0; save(); renderNodes(); } })));
+  } else if (n.type === 'rack-compare') {
+    body.append(el('div', { class: 'field wide' }, el('label', {}, 'Compare A with B'),
+      el('select', { onchange: e => { n.rackOp = e.target.value; save(); renderNodes(); } },
+        ...RACK_OPS.map(([v, sym]) => el('option', { value: v, selected: (n.rackOp || 'gt') === v }, `A ${sym} B`)))));
+  } else if (n.type === 'rack-setslider' || n.type === 'rack-pedalon') {
+    // Set slider works on Slider pedals; Pedal is on? works on any pedal.
+    const targets = (S.graph.nodes || []).filter(x => n.type === 'rack-setslider' ? x.type === 'fader' : (TYPES[x.type] || {}).kind === 'fx');
+    body.append(el('div', { class: 'field wide' }, el('label', {}, n.type === 'rack-setslider' ? 'Slider' : 'Pedal'),
+      el('select', { onchange: e => { n.rackTarget = e.target.value || null; save(); renderNodes(); } },
+        el('option', { value: '' }, '— pick one —'),
+        ...targets.map(t => el('option', { value: t.id, selected: t.id === n.rackTarget }, t.name)))));
   } else if (TARGETED.includes(RACK_ACTION_OF[n.type])) {
     const targets = actionTargets(RACK_ACTION_OF[n.type]);
     body.append(el('div', { class: 'field wide' }, el('label', {}, 'To'),
@@ -1403,7 +1467,7 @@ function renderRackSide(body, n) {
         el('option', { value: '' }, '— pick one —'),
         ...targets.map(t => el('option', { value: t.id, selected: t.id === n.rackTarget }, t.name)))));
   }
-  body.append(el('div', { class: 'note' }, 'Wire a trigger (⌨ Key press or ⏱ Timer) to an action block to make a rule. One trigger can start several actions.'));
+  body.append(el('div', { class: 'note' }, 'Wires: a trigger starts a chain (white). Gates and actions take the chain. Orange carries true/false, blue carries numbers.'));
 }
 
 function renderFx(body, n) {

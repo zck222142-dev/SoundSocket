@@ -106,19 +106,64 @@ public static class NodeTypes
     public const string Switch = "switch";     // on/off switch (hotkey toggles)
     public const string Fader = "fader";       // slider 0–100% (hotkeys move it)
 
-    // Rack (beta): one block per trigger and per action. They wire to each other only; the audio engine ignores them.
-    public const string RackKey = "rack-key";           // trigger: a key press
-    public const string RackTimer = "rack-timer";       // trigger: every few seconds
+    // Rack (beta): blocks wired to each other on the canvas. A trigger starts a chain of exec wires;
+    // bool and number wires carry values into logic and math blocks. Audio never uses these.
+    public const string RackKey = "rack-key";           // trigger: a key press (exec out)
+    public const string RackTimer = "rack-timer";       // trigger: every few seconds (exec out)
     public const string RackMute = "rack-mute";         // action: mute / unmute the target
     public const string RackBypass = "rack-bypass";     // action: pedal on / bypass the target
     public const string RackSwitch = "rack-switch";     // action: switch the target on / off
     public const string RackRecord = "rack-record";     // action: start / stop recording
     public const string RackFaderUp = "rack-faderup";   // action: slider up a step
     public const string RackFaderDown = "rack-faderdown"; // action: slider down a step
+    public const string RackSetSlider = "rack-setslider"; // action: set the target slider to a number
+    public const string RackAnd = "rack-and";           // logic: true when both bool inputs are true
+    public const string RackOr = "rack-or";             // logic: true when either bool input is true
+    public const string RackNot = "rack-not";           // logic: the opposite of its bool input
+    public const string RackGate = "rack-gate";         // logic: passes the exec chain only while its cond is true
+    public const string RackPedalOn = "rack-pedalon";   // logic source: true while the target pedal is on
+    public const string RackCompare = "rack-compare";   // math: compares two numbers, gives a bool
+    public const string RackCounter = "rack-counter";   // math: a number that goes up on each exec
+    public const string RackNumber = "rack-number";     // math: a fixed number (set in Edit)
+
     public static bool IsRackTrigger(string type) => type is RackKey or RackTimer;
-    public static bool IsRackAction(string type) => type is RackMute or RackBypass or RackSwitch or RackRecord or RackFaderUp or RackFaderDown;
-    public static bool IsRack(string type) => IsRackTrigger(type) || IsRackAction(type);
-    /// <summary>The keybind action an action block runs (null for a non-Rack type).</summary>
+    public static bool IsRackAction(string type) => type is RackMute or RackBypass or RackSwitch or RackRecord or RackFaderUp or RackFaderDown or RackSetSlider;
+    public static bool IsRack(string type) => RackOutput(type) != null || RackInputs(type).Count > 0 || IsRackAction(type);
+
+    /// <summary>The one output socket of a Rack block, as a Ports value (null: it has none).</summary>
+    public static string? RackOutput(string type) => type switch
+    {
+        RackKey or RackTimer or RackGate => Ports.Exec,
+        RackAnd or RackOr or RackNot or RackPedalOn or RackCompare => Ports.Bool,
+        RackCounter or RackNumber => Ports.Num,
+        _ => null,
+    };
+
+    /// <summary>The input sockets of a Rack block: socket name to the Ports value it accepts.</summary>
+    public static Dictionary<string, string> RackInputs(string type)
+    {
+        var d = new Dictionary<string, string>();
+        switch (type)
+        {
+            case RackMute or RackBypass or RackSwitch or RackRecord or RackFaderUp or RackFaderDown:
+                d["in"] = Ports.Exec; break;
+            case RackSetSlider:
+                d["in"] = Ports.Exec; d["value"] = Ports.Num; break;
+            case RackGate:
+                d["in"] = Ports.Exec; d["cond"] = Ports.Bool; break;
+            case RackAnd or RackOr:
+                d["a"] = Ports.Bool; d["b"] = Ports.Bool; break;
+            case RackNot:
+                d["a"] = Ports.Bool; break;
+            case RackCompare:
+                d["a"] = Ports.Num; d["b"] = Ports.Num; break;
+            case RackCounter:
+                d["inc"] = Ports.Exec; d["reset"] = Ports.Exec; break;
+        }
+        return d;
+    }
+
+    /// <summary>The keybind action an action block runs (null for a non-Rack type, or one that does its own work).</summary>
     public static string? RackActionOf(string type) => type switch
     {
         RackMute => HotkeyActions.ToggleMute,
@@ -176,6 +221,9 @@ public sealed class NodeConfig
     /// <summary>Rack key block: the keys. Rack timer block: the interval in seconds.</summary>
     public string? RackKeys { get; set; }
     public double RackSeconds { get; set; } = 10;
+    /// <summary>Rack number block: the number. Rack compare block: its operator (see RackCompareOps).</summary>
+    public double RackValue { get; set; }
+    public string? RackOp { get; set; }
     /// <summary>Rack action blocks: the node they act on (if the action needs one).</summary>
     public string? RackTarget { get; set; }
     /// <summary>Paint color (CSS color like "#e53e3e"), or null for the normal look.</summary>
@@ -225,8 +273,10 @@ public static class Ports
     /// <summary>The second output of a Switch in flip/flop mode.</summary>
     public const string Out2 = "out2";
     public const string Side = "side";
-    /// <summary>The socket on Rack blocks (trigger out, action in). Audio never uses it.</summary>
-    public const string Rack = "rack";
+    // Rack blocks: the kinds of wire between them. Audio never uses these.
+    public const string Exec = "exec";   // runs the next block in a chain
+    public const string Bool = "bool";   // true / false
+    public const string Num = "num";     // a number
 }
 
 public sealed class FxConfig
@@ -551,6 +601,7 @@ public static class HotkeyActions
     public const string Record = "record";          // start/stop all recorders
     public const string ToggleMute = "mute";        // target = node id
     public const string ToggleMonitor = "monitor";  // target = node id
+    public const string RunRack = "rack";           // target = a Rack key block: runs the chain wired from it
     public const string ToggleLink = "link";        // target = link id
     public const string ToggleBypass = "bypass";    // target = pedal node id
     public const string ToggleSwitch = "switch";    // target = switch pedal (or slider: silent/back)

@@ -242,9 +242,13 @@ public sealed class SettingsStore
             if (!byId.TryGetValue(l.From, out var a) || !byId.TryGetValue(l.To, out var b)) continue;
             if (NodeTypes.IsRack(a.Type) || NodeTypes.IsRack(b.Type))
             {
-                // Rack blocks: only a trigger block's rack socket to an action block's rack socket. Audio never uses these.
-                if (!NodeTypes.IsRackTrigger(a.Type) || !NodeTypes.IsRackAction(b.Type) || l.FromPort != Ports.Rack || l.ToPort != Ports.Rack) continue;
-                if (kept.Any(k => k.From == l.From && k.To == l.To)) continue;
+                // Rack blocks: a wire joins one block's output to an input of another block, and both must agree on the kind
+                // (exec, bool or number). Audio never uses these.
+                if (!NodeTypes.IsRack(a.Type) || !NodeTypes.IsRack(b.Type)) continue;
+                if (NodeTypes.RackOutput(a.Type) is not { } kind || l.FromPort != kind) continue;
+                if (l.ToPort == null || !NodeTypes.RackInputs(b.Type).TryGetValue(l.ToPort, out var want) || want != kind) continue;
+                if (kept.Any(k => k.From == l.From && k.To == l.To && k.FromPort == l.FromPort && k.ToPort == l.ToPort)) continue;
+                if (Reaches(kept, l.To, l.From)) continue; // would create a loop
                 kept.Add(l);
                 continue;
             }
