@@ -396,8 +396,8 @@ function rackEl(n, div) {
   head.addEventListener('mousedown', e => startDrag(e, n, div)); // same drag as every pedal
   div.append(head);
   div.append(el('div', { class: 'rack-sum' }, rackSummary(n)));
-  if (hasIn(n.type)) div.append(el('div', { class: 'port in rackport', title: 'Wire a trigger block in here' }));
-  if (hasOut(n.type)) div.append(el('div', { class: 'port out rackport', title: 'Drag to an action block', onmousedown: e => startWire(e, n) }));
+  if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: 'Wire a trigger block in here' }));
+  if (hasOut(n.type)) div.append(el('div', { class: 'port out', title: 'Drag to an action block', onmousedown: e => startWire(e, n) }));
   return div;
 }
 function rackSummary(n) {

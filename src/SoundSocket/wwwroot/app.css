@@ -460,10 +460,7 @@ body[data-skin="techno"] { --bg: #05060a; --panel: #0b0d16; --panel-2: #11142a; 
 .set-pane { flex: 1; min-width: 0; }
 
 /* Rack blocks */
-.node.rack { width: 210px; }
-.node.rack .node-head { background: linear-gradient(90deg, rgba(246,224,94,.22), transparent); }
 .rack-sum { padding: 8px 12px 12px; font-size: 12px; color: var(--muted); }
-.port.rackport { top: 23px; }
 
 /* Rack only shows in Rack scenes */
 body:not(.rack-mode) .rack-only { display: none !important; }
