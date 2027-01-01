@@ -404,14 +404,14 @@ function rackEl(n, div) {
   head.addEventListener('mousedown', e => startDrag(e, n, div)); // same drag as every pedal
   div.append(head);
   div.append(el('div', { class: 'rack-sum' }, rackSummary(n)));
-  div.append(el('div', { class: 'foot' },
+  div.append(el('div', { class: 'foot' }, el('span', { class: 'label' }),
     el('button', { class: 'toggle', onclick: e => { e.stopPropagation(); select('node', n.id); openSide('fx', n.id); } }, 'Edit')));
   if (hasIn(n.type)) div.append(el('div', { class: 'port in', title: 'Wire a trigger in here' }));
   if (hasOut(n.type)) div.append(el('div', { class: 'port out', title: 'Drag to an action block', onmousedown: e => startWire(e, n) }));
   return div;
 }
 function rackSummary(n) {
-  if (n.type === 'rack-key') return n.rackKeys ? `Key: ${n.rackKeys}` : 'No key yet. Open ⚙ to set one.';
+  if (n.type === 'rack-key') return n.rackKeys ? `Key: ${n.rackKeys}` : 'No key yet. Press Edit to set one.';
   if (n.type === 'rack-timer') return `Every ${n.rackSeconds || 10} s`;
   const target = n.rackTarget ? (nodeById(n.rackTarget) || {}).name : null;
   return `${ACTIONS[RACK_ACTION_OF[n.type]] || TYPES[n.type].label}${target ? ' → ' + target : ''}`;
