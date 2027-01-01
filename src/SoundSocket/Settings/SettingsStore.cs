@@ -241,6 +241,14 @@ public sealed class SettingsStore
         {
             if (l.From == l.To) continue;
             if (!byId.TryGetValue(l.From, out var a) || !byId.TryGetValue(l.To, out var b)) continue;
+            if (a.Type == NodeTypes.RackTrigger || b.Type == NodeTypes.RackAction)
+            {
+                // Rack blocks: only a trigger block's rack socket to an action block's rack socket. Audio never uses these.
+                if (a.Type != NodeTypes.RackTrigger || b.Type != NodeTypes.RackAction || l.FromPort != Ports.Rack || l.ToPort != Ports.Rack) continue;
+                if (kept.Any(k => k.From == l.From && k.To == l.To)) continue;
+                kept.Add(l);
+                continue;
+            }
             if (!NodeTypes.HasOutput(a.Type) || !NodeTypes.HasInput(b.Type)) continue;
             // Only a Ducker has a trigger socket.
             if (l.ToPort != Ports.Side || !NodeTypes.HasSideInput(b.Type)) l.ToPort = null;

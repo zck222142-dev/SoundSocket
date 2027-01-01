@@ -184,9 +184,13 @@ const TYPES = {
   micsend:    { label: 'Virtual mic',     icon: '🔌', kind: 'dst' },
   note:       { label: 'Note',            icon: '📝', kind: 'note' },
   group:      { label: 'Group',           icon: '▭', kind: 'group' },
+  'rack-trigger': { label: 'Trigger',       icon: '⚡', kind: 'rack' },
+  'rack-action':  { label: 'Action',        icon: '🎯', kind: 'rack' },
 };
-const hasOut = type => !!TYPES[type] && (TYPES[type].kind === 'src' || TYPES[type].kind === 'fx' || type === 'replay'); // socket on the right (a replay plays its takes out of it)
-const hasIn = type => !!TYPES[type] && (TYPES[type].kind === 'fx' || TYPES[type].kind === 'dst');  // socket on the left
+/** Rack blocks: they wire to each other through their own socket, and the audio never sees them. */
+const isRack = type => type === 'rack-trigger' || type === 'rack-action';
+const hasOut = type => !!TYPES[type] && (TYPES[type].kind === 'src' || TYPES[type].kind === 'fx' || type === 'replay' || type === 'rack-trigger'); // socket on the right (a replay plays its takes out of it)
+const hasIn = type => !!TYPES[type] && (TYPES[type].kind === 'fx' || TYPES[type].kind === 'dst' || type === 'rack-action');  // socket on the left
 /** Pedals with a second input socket: the Ducker's trigger, the echo canceller's speakers. */
 const hasSide = type => type === 'ducker' || type === 'echocancel';
 const isDecoration = type => !!TYPES[type] && (TYPES[type].kind === 'note' || TYPES[type].kind === 'group');
@@ -209,6 +213,8 @@ const ACTIONS = {
   playreplay: 'Play instant replay (trimmed)',
   stopreplay: 'Stop instant replay playing',
 };
+/** Hold-down actions don't suit a rule that runs once, so Rack leaves them out. */
+const RACK_ACTIONS = Object.keys(ACTIONS).filter(k => k !== 'ptt' && k !== 'ptm');
 // Hotkey actions that need something picked (a node, wire, scene or sound)
 const TARGETED = ['mute', 'monitor', 'link', 'bypass', 'switch', 'faderup', 'faderdown', 'ptt', 'ptm', 'clip', 'stopclips', 'replay', 'playreplay', 'stopreplay'];
 // Switch pedal modes, and the hotkey action each one uses
@@ -381,6 +387,25 @@ function renderNodes() {
   if (eqx) { const nn = nodeById(eqx.n.id); if (!nn || nn.type !== 'eq') closeEqEditor(); else if (nn !== eqx.n) { eqx.n = nn; nn.fx.eq.bands.forEach(bandDefaults); renderEqPanel(); drawEqx(); } }
 }
 
+/** A Rack block: a name, a one-line summary, and its socket. Settings open from the ⚙ button. */
+function rackEl(n, div) {
+  const t = TYPES[n.type];
+  div.append(el('div', { class: 'node-head' },
+    el('span', { class: 'node-title' }, `${t.icon} ${n.name || t.label}`),
+    el('button', { class: 'icon-btn', title: 'Settings', onclick: e => { e.stopPropagation(); openSide('fx', n.id); } }, '⚙')));
+  div.append(el('div', { class: 'rack-sum' }, rackSummary(n)));
+  if (hasIn(n.type)) div.append(el('div', { class: 'port in rackport', title: 'Wire a trigger block in here' }));
+  if (hasOut(n.type)) div.append(el('div', { class: 'port out rackport', title: 'Drag to an action block', onmousedown: e => startWire(e, n) }));
+  return div;
+}
+function rackSummary(n) {
+  if (n.type === 'rack-trigger') {
+    return n.rackTrigger === 'timer' ? `Every ${n.rackSeconds || 10} s` : (n.rackKeys ? `Key: ${n.rackKeys}` : 'No key yet. Open ⚙ to set one.');
+  }
+  const target = n.rackTarget ? (nodeById(n.rackTarget) || {}).name : null;
+  return `${ACTIONS[n.rackAction] || 'Pick an action'}${target ? ' → ' + target : ''}`;
+}
+
 function nodeEl(n) {
   const t = TYPES[n.type] || TYPES.input;
   const err = ST && ST.engine.errors[n.id];
@@ -394,6 +419,7 @@ function nodeEl(n) {
   div.addEventListener('mousedown', () => select('node', n.id));
   if (t.kind === 'note') return noteEl(n, div);
   if (t.kind === 'group') return groupEl(n, div);
+  if (isRack(n.type)) return rackEl(n, div);
 
   const title = el('span', { class: 'node-title', title: 'Double-click to rename' }, n.name || t.label);
   title.addEventListener('dblclick', () => {
@@ -756,6 +782,8 @@ function addNode2(type, extra, at) {
     ...extra,
   };
   if (type === 'soundboard') n.clips = [];
+  if (type === 'rack-trigger') Object.assign(n, { rackTrigger: 'hotkey', rackKeys: null, rackSeconds: 10 });
+  if (type === 'rack-action') Object.assign(n, { rackAction: 'mute', rackTarget: null });
   if (type === 'group') { n.name = 'Group' + (same ? ` ${same + 1}` : ''); n.width = 440; n.height = 280; }
   if (type === 'micsend') {
     if (D.isWindows && D.vbCable) n.deviceId = 'vbcable'; // simplest choice when it's there
@@ -838,6 +866,7 @@ const DOCK_CATS = [
   ['dynamics', 'Dynamics', ['compressor', 'limiter', 'leveler', 'ducker']],
   ['effects', 'Effects', ['eq', 'stereo', 'delay', 'reverb', 'pitch', 'modulation', 'distortion', 'spectrum']],
   ['routing', 'Routing', ['gain', 'switch', 'fader', 'output', 'recorder', 'replay', 'micsend']],
+  ['rack', 'Rack (beta)', ['rack-trigger', 'rack-action']],
   ['tools', 'Tools', ['note', 'group']],
 ];
 let dockCat = null;
@@ -1245,6 +1274,7 @@ function startPointDrag(e, pt) {
 function startWire(e, n, fromPort = null) {
   e.stopPropagation();
   e.preventDefault();
+  if (n.type === 'rack-trigger') fromPort = 'rack';
   const svg = $('#wires');
   const temp = svgEl('path', { class: 'temp' });
   svg.append(temp);
@@ -1260,6 +1290,8 @@ function startWire(e, n, fromPort = null) {
     const to = nodeById(nodeDiv.dataset.id);
     if (!to || to.id === n.id) return;
     if (!hasIn(to.type)) { toast('That one has no input. Wires go into pedals (🚪 🎚 🗜 🧱) or destinations (🎧 ⏺).'); return; }
+    const fromRack = n.type === 'rack-trigger', toRack = to.type === 'rack-action';
+    if (fromRack !== toRack) { toast(fromRack ? 'A trigger block only wires to an action block.' : 'Action blocks only take wires from trigger blocks.'); return; }
     if (reaches(to.id, n.id)) { toast('That would make a loop, so it wasn\'t connected.'); return; }
     // Ducker: dropping on (or next to) the pink socket wires the trigger.
     let toPort = null;
@@ -1267,6 +1299,7 @@ function startWire(e, n, fromPort = null) {
       const localY = toWorld(ev.clientX, ev.clientY).y - to.y;
       if (target.closest('.port.trig') || (!target.closest('.port.in') && localY > 38 && localY < 72)) toPort = 'side';
     }
+    if (fromRack) toPort = 'rack';
     if (S.graph.links.some(l => l.from === n.id && l.to === to.id && (l.toPort || null) === toPort && (l.fromPort || null) === fromPort)) return;
     const link = { id: uid(), from: n.id, to: to.id, gainDb: 0, muted: false, toPort, fromPort };
     S.graph.links.push(link);
@@ -1333,7 +1366,44 @@ function section(title, obj, key, ...kids) {
   return el('div', { class: 'section' }, h, ...kids);
 }
 
+/** Settings for a Rack block. A trigger block starts its rule; an action block does something when it's started. */
+function renderRackSide(body, n) {
+  if (n.type === 'rack-trigger') {
+    body.append(el('div', { class: 'field wide' }, el('label', {}, 'Starts on'),
+      el('select', { onchange: e => { n.rackTrigger = e.target.value; save(); renderNodes(); renderSide(); } },
+        el('option', { value: 'hotkey', selected: n.rackTrigger !== 'timer' }, 'A key press'),
+        el('option', { value: 'timer', selected: n.rackTrigger === 'timer' }, 'A timer'))));
+    if (n.rackTrigger === 'timer') {
+      body.append(el('div', { class: 'field wide' }, el('label', {}, 'Every (seconds)'),
+        el('input', { type: 'number', min: 0.5, step: 0.5, value: n.rackSeconds || 10,
+          onchange: e => { n.rackSeconds = Math.max(0.5, +e.target.value || 10); save(); renderNodes(); } })));
+    } else {
+      const keys = el('input', { type: 'text', readonly: true, value: n.rackKeys || '', title: 'Click, then press the keys', placeholder: 'Click, then press keys' });
+      keys.addEventListener('keydown', e => {
+        e.preventDefault();
+        if (e.key === 'Escape') { keys.blur(); return; }
+        const c = comboFromEvent(e);
+        if (c) { n.rackKeys = c; keys.value = c; save(); renderNodes(); }
+      });
+      body.append(el('div', { class: 'field wide' }, el('label', {}, 'Key'), keys));
+    }
+  } else {
+    body.append(el('div', { class: 'field wide' }, el('label', {}, 'Does'),
+      el('select', { onchange: e => { n.rackAction = e.target.value; n.rackTarget = null; save(); renderNodes(); renderSide(); } },
+        ...RACK_ACTIONS.map(k => el('option', { value: k, selected: k === n.rackAction }, ACTIONS[k])))));
+    if (TARGETED.includes(n.rackAction)) {
+      const targets = actionTargets(n.rackAction);
+      body.append(el('div', { class: 'field wide' }, el('label', {}, 'To'),
+        el('select', { onchange: e => { n.rackTarget = e.target.value || null; save(); renderNodes(); } },
+          el('option', { value: '' }, '— pick one —'),
+          ...targets.map(t => el('option', { value: t.id, selected: t.id === n.rackTarget }, t.name)))));
+    }
+  }
+  body.append(el('div', { class: 'note' }, 'Wire a ⚡ Trigger block to a 🎯 Action block to make a rule. One trigger can start several actions.'));
+}
+
 function renderFx(body, n) {
+  if (isRack(n.type)) { renderRackSide(body, n); return; }
   const f = n.fx;
   if (n.type === 'soundboard') { renderSoundboardSide(body, n); return; }
   body.append(el('label', { class: 'check' },
