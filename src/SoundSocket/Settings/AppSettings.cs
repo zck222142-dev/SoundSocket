@@ -108,10 +108,29 @@ public static class NodeTypes
     public const string Switch = "switch";     // on/off switch (hotkey toggles)
     public const string Fader = "fader";       // slider 0–100% (hotkeys move it)
 
-    // Rack (beta): logic blocks. They wire to each other only; the audio engine ignores them.
-    public const string RackTrigger = "rack-trigger"; // starts a rule: a key press or a timer
-    public const string RackAction = "rack-action";   // what the rule does, to its target
-    public static bool IsRack(string type) => type is RackTrigger or RackAction;
+    // Rack (beta): one block per trigger and per action. They wire to each other only; the audio engine ignores them.
+    public const string RackKey = "rack-key";           // trigger: a key press
+    public const string RackTimer = "rack-timer";       // trigger: every few seconds
+    public const string RackMute = "rack-mute";         // action: mute / unmute the target
+    public const string RackBypass = "rack-bypass";     // action: pedal on / bypass the target
+    public const string RackSwitch = "rack-switch";     // action: switch the target on / off
+    public const string RackRecord = "rack-record";     // action: start / stop recording
+    public const string RackFaderUp = "rack-faderup";   // action: slider up a step
+    public const string RackFaderDown = "rack-faderdown"; // action: slider down a step
+    public static bool IsRackTrigger(string type) => type is RackKey or RackTimer;
+    public static bool IsRackAction(string type) => type is RackMute or RackBypass or RackSwitch or RackRecord or RackFaderUp or RackFaderDown;
+    public static bool IsRack(string type) => IsRackTrigger(type) || IsRackAction(type);
+    /// <summary>The keybind action an action block runs (null for a non-Rack type).</summary>
+    public static string? RackActionOf(string type) => type switch
+    {
+        RackMute => HotkeyActions.ToggleMute,
+        RackBypass => HotkeyActions.ToggleBypass,
+        RackSwitch => HotkeyActions.ToggleSwitch,
+        RackRecord => HotkeyActions.Record,
+        RackFaderUp => HotkeyActions.FaderUp,
+        RackFaderDown => HotkeyActions.FaderDown,
+        _ => null,
+    };
 
     // Destinations (wire in only)
     public const string Output = "output";     // speakers / headphones / any output
@@ -156,12 +175,10 @@ public sealed class NodeConfig
     public double GainDb { get; set; }
     public bool Muted { get; set; }
     public bool Monitor { get; set; }
-    /// <summary>Rack trigger blocks: "hotkey" or "timer", the keys for a hotkey, and the interval for a timer.</summary>
-    public string? RackTrigger { get; set; }
+    /// <summary>Rack key block: the keys. Rack timer block: the interval in seconds.</summary>
     public string? RackKeys { get; set; }
     public double RackSeconds { get; set; } = 10;
-    /// <summary>Rack action blocks: what to do (a HotkeyActions value) and to which node.</summary>
-    public string? RackAction { get; set; }
+    /// <summary>Rack action blocks: the node they act on (if the action needs one).</summary>
     public string? RackTarget { get; set; }
     /// <summary>Paint color (CSS color like "#e53e3e"), or null for the normal look.</summary>
     public string? Color { get; set; }

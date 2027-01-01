@@ -44,10 +44,9 @@ public static class RackRules
         foreach (var l in g.Links)
         {
             if (l.FromPort != Ports.Rack || l.ToPort != Ports.Rack) continue;
-            if (!byId.TryGetValue(l.From, out var trigger) || trigger.Type != NodeTypes.RackTrigger) continue;
-            if (!byId.TryGetValue(l.To, out var action) || action.Type != NodeTypes.RackAction) continue;
-            var kind = trigger.RackTrigger ?? RackTriggers.Hotkey;
-            if (!RackTriggers.All.Contains(kind)) continue;
+            if (!byId.TryGetValue(l.From, out var trigger) || !NodeTypes.IsRackTrigger(trigger.Type)) continue;
+            if (!byId.TryGetValue(l.To, out var action) || !NodeTypes.IsRackAction(action.Type)) continue;
+            var kind = trigger.Type == NodeTypes.RackKey ? RackTriggers.Hotkey : RackTriggers.Timer;
             if (kind == RackTriggers.Hotkey && string.IsNullOrWhiteSpace(trigger.RackKeys)) continue;
             rules.Add(new RackRule
             {
@@ -56,7 +55,7 @@ public static class RackRules
                 Trigger = kind,
                 Keys = string.IsNullOrWhiteSpace(trigger.RackKeys) ? null : trigger.RackKeys.Trim(),
                 Seconds = double.IsNaN(trigger.RackSeconds) ? 10 : Math.Clamp(trigger.RackSeconds, 0.5, 86400),
-                Action = string.IsNullOrWhiteSpace(action.RackAction) ? HotkeyActions.ToggleMute : action.RackAction,
+                Action = NodeTypes.RackActionOf(action.Type) ?? HotkeyActions.ToggleMute,
                 Target = action.RackTarget,
             });
         }

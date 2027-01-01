@@ -59,9 +59,16 @@
       <button class="add" data-type="recorder"><b>⏺ Recorder</b><small>Saves a .wav file</small></button>
       <button class="add" data-type="replay"><b>⏪ Instant replay</b><small>Keeps the last minute; a hotkey saves it</small></button>
       <button class="add" data-type="micsend" id="add-micsend"><b>🔌 Virtual mic</b><small>Discord (or any app) hears this as a mic</small></button>
-      <div class="group-label">Rack (beta)</div>
-      <button class="add rack" data-type="rack-trigger"><b>⚡ Trigger</b><small>Starts a rule: a key press or a timer</small></button>
-      <button class="add rack" data-type="rack-action"><b>🎯 Action</b><small>What a rule does: mute, switch, record…</small></button>
+      <div class="group-label">Triggers</div>
+      <button class="add rack" data-type="rack-key"><b>⌨ Key press</b><small>Starts a rule when you press keys</small></button>
+      <button class="add rack" data-type="rack-timer"><b>⏱ Timer</b><small>Starts a rule every few seconds</small></button>
+      <div class="group-label">Actions</div>
+      <button class="add rack" data-type="rack-mute"><b>🔇 Mute</b><small>Mute or unmute a pedal or input</small></button>
+      <button class="add rack" data-type="rack-bypass"><b>⏻ Bypass</b><small>Turn a pedal on or off</small></button>
+      <button class="add rack" data-type="rack-switch"><b>🔀 Switch</b><small>Flip a Switch pedal</small></button>
+      <button class="add rack" data-type="rack-record"><b>⏺ Record</b><small>Start or stop recording</small></button>
+      <button class="add rack" data-type="rack-faderup"><b>⬆ Slider up</b><small>Move a Slider up a step</small></button>
+      <button class="add rack" data-type="rack-faderdown"><b>⬇ Slider down</b><small>Move a Slider down a step</small></button>
       <div class="group-label">Tools</div>
       <button class="add" data-type="note"><b>📝 Note</b><small>A sticky note for writing on the canvas</small></button>
       <button class="add" data-type="group"><b>▭ Group box</b><small>A labelled box; drag its title to move everything inside</small></button>
