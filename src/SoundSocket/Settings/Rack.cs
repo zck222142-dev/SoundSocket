@@ -12,15 +12,14 @@ public static class RackTriggers
 }
 
 /// <summary>
-/// One Rack rule: when its trigger fires, it runs one action (the same actions as keybinds).
-/// Rules belong to the scene they were made in, like its pedals and keybinds.
+/// One Rack rule, built from a wire between a trigger block and an action block on the canvas.
+/// Rules are not stored on their own: the blocks and wires are the source of truth (see FromGraph).
 /// </summary>
 public sealed class RackRule
 {
-    public string Id { get; set; } = Guid.NewGuid().ToString("n")[..8];
+    /// <summary>The id of the wire that makes this rule.</summary>
+    public string Id { get; set; } = "";
     public string Name { get; set; } = "";
-    public bool Enabled { get; set; } = true;
-    /// <summary>One of <see cref="RackTriggers"/>.</summary>
     public string Trigger { get; set; } = RackTriggers.Hotkey;
     /// <summary>For the hotkey trigger, like "Ctrl+Alt+M".</summary>
     public string? Keys { get; set; }
@@ -34,21 +33,33 @@ public sealed class RackRule
 
 public static class RackRules
 {
-    /// <summary>Makes a saved or sent list safe to run: unknown triggers are dropped, numbers and names are kept in range.</summary>
-    public static List<RackRule> Clean(IEnumerable<RackRule>? rules)
+    /// <summary>
+    /// The rules on the canvas: every wire from a trigger block's Rack socket to an action block's Rack socket.
+    /// A trigger with no keys, or an unknown trigger kind, makes no rule.
+    /// </summary>
+    public static List<RackRule> FromGraph(GraphConfig g)
     {
-        var result = new List<RackRule>();
-        foreach (var r in rules ?? [])
+        var byId = g.Nodes.ToDictionary(n => n.Id);
+        var rules = new List<RackRule>();
+        foreach (var l in g.Links)
         {
-            if (r == null || !RackTriggers.All.Contains(r.Trigger)) continue;
-            r.Id = string.IsNullOrWhiteSpace(r.Id) ? Guid.NewGuid().ToString("n")[..8] : r.Id.Trim();
-            r.Name = (r.Name ?? "").Trim();
-            if (r.Name.Length > 60) r.Name = r.Name[..60];
-            r.Keys = string.IsNullOrWhiteSpace(r.Keys) ? null : r.Keys.Trim();
-            r.Seconds = double.IsNaN(r.Seconds) ? 10 : Math.Clamp(r.Seconds, 0.5, 86400);
-            r.Action = string.IsNullOrWhiteSpace(r.Action) ? HotkeyActions.ToggleMute : r.Action;
-            result.Add(r);
+            if (l.FromPort != Ports.Rack || l.ToPort != Ports.Rack) continue;
+            if (!byId.TryGetValue(l.From, out var trigger) || trigger.Type != NodeTypes.RackTrigger) continue;
+            if (!byId.TryGetValue(l.To, out var action) || action.Type != NodeTypes.RackAction) continue;
+            var kind = trigger.RackTrigger ?? RackTriggers.Hotkey;
+            if (!RackTriggers.All.Contains(kind)) continue;
+            if (kind == RackTriggers.Hotkey && string.IsNullOrWhiteSpace(trigger.RackKeys)) continue;
+            rules.Add(new RackRule
+            {
+                Id = l.Id,
+                Name = action.Name,
+                Trigger = kind,
+                Keys = string.IsNullOrWhiteSpace(trigger.RackKeys) ? null : trigger.RackKeys.Trim(),
+                Seconds = double.IsNaN(trigger.RackSeconds) ? 10 : Math.Clamp(trigger.RackSeconds, 0.5, 86400),
+                Action = string.IsNullOrWhiteSpace(action.RackAction) ? HotkeyActions.ToggleMute : action.RackAction,
+                Target = action.RackTarget,
+            });
         }
-        return result;
+        return rules;
     }
 }

@@ -26,7 +26,6 @@ public static class Endpoints
             revision = state.Revision,
             scenes = state.Workspaces.Select(s => new { id = s.Id, name = s.Name, skin = s.Skin, colors = s.CustomColors }),
             skin = state.CurrentSkin,
-            rack = state.CurrentRack,
             customColors = state.CurrentColors,
             currentScene = state.CurrentWorkspaceId,
             platform = state.Backend.Name,
@@ -150,7 +149,6 @@ public static class Endpoints
         api.MapPost("/scene/new", (WorkspaceName r) => Results.Json(new { message = state.CreateWorkspace(r.Name) }));
         api.MapPost("/scene/rename", (WorkspaceRename r) => Results.Json(new { message = state.RenameWorkspace(r.Id ?? "", r.Name) }));
         api.MapPost("/scene/skin", (WorkspaceSkin r) => Results.Json(new { message = state.SetSkin(r.Id ?? "", r.Skin, r.Global, r.Colors) }));
-        api.MapPost("/rack/save", (RackSave r) => Results.Json(new { message = state.SetRack(r.Rules ?? []) }));
         api.MapPost("/scene/delete", (WorkspaceId r) => Results.Json(new { message = state.DeleteWorkspace(r.Id ?? "") }));
 
         // Settings → Hotkeys "Show me": shows the keybind pop-up once.

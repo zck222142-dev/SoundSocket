@@ -90,7 +90,12 @@ public sealed partial class AppState : IDisposable
 
             Engine.Apply(incoming);
 
-            if (!SameHotkeys(old.Hotkeys, incoming.Hotkeys))
+            // Rack blocks on the canvas change the keys too, so compare the rules as well.
+            var oldRack = RackRules.FromGraph(old.Graph);
+            var newRack = RackRules.FromGraph(incoming.Graph);
+            bool rackSame = System.Text.Json.JsonSerializer.Serialize(oldRack) == System.Text.Json.JsonSerializer.Serialize(newRack);
+            if (!rackSame) RackChanged();
+            if (!SameHotkeys(old.Hotkeys, incoming.Hotkeys) || !rackSame)
                 HotkeyProblems = Hotkeys.Apply(EffectiveHotkeys(incoming.Hotkeys)).ToList();
 
             if (old.AutoStart != incoming.AutoStart || old.StartInBackground != incoming.StartInBackground)

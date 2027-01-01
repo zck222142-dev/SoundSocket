@@ -108,6 +108,11 @@ public static class NodeTypes
     public const string Switch = "switch";     // on/off switch (hotkey toggles)
     public const string Fader = "fader";       // slider 0–100% (hotkeys move it)
 
+    // Rack (beta): logic blocks. They wire to each other only; the audio engine ignores them.
+    public const string RackTrigger = "rack-trigger"; // starts a rule: a key press or a timer
+    public const string RackAction = "rack-action";   // what the rule does, to its target
+    public static bool IsRack(string type) => type is RackTrigger or RackAction;
+
     // Destinations (wire in only)
     public const string Output = "output";     // speakers / headphones / any output
     public const string Recorder = "recorder"; // writes a .wav file
@@ -151,6 +156,13 @@ public sealed class NodeConfig
     public double GainDb { get; set; }
     public bool Muted { get; set; }
     public bool Monitor { get; set; }
+    /// <summary>Rack trigger blocks: "hotkey" or "timer", the keys for a hotkey, and the interval for a timer.</summary>
+    public string? RackTrigger { get; set; }
+    public string? RackKeys { get; set; }
+    public double RackSeconds { get; set; } = 10;
+    /// <summary>Rack action blocks: what to do (a HotkeyActions value) and to which node.</summary>
+    public string? RackAction { get; set; }
+    public string? RackTarget { get; set; }
     /// <summary>Paint color (CSS color like "#e53e3e"), or null for the normal look.</summary>
     public string? Color { get; set; }
     /// <summary>Notes only: the text.</summary>
@@ -198,6 +210,8 @@ public static class Ports
     /// <summary>The second output of a Switch in flip/flop mode.</summary>
     public const string Out2 = "out2";
     public const string Side = "side";
+    /// <summary>The socket on Rack blocks (trigger out, action in). Audio never uses it.</summary>
+    public const string Rack = "rack";
 }
 
 public sealed class FxConfig
