@@ -163,6 +163,22 @@ public static class NodeTypes
         return d;
     }
 
+    /// <summary>
+    /// The control sockets on a pedal, which a Rack block can drive: Mute and Bypass take true/false, Level takes a number.
+    /// Each sits at a fixed height on the left edge (see PedalControlOrder). Empty for a Rack block.
+    /// </summary>
+    public static Dictionary<string, string> PedalInputs(string type)
+    {
+        var d = new Dictionary<string, string>();
+        if (IsRack(type)) return d;
+        d["mute"] = Ports.Bool;
+        if (IsEffect(type)) d["bypass"] = Ports.Bool;
+        if (type == Fader) d["level"] = Ports.Num;
+        return d;
+    }
+    /// <summary>The order the pedal control sockets stack in, top to bottom.</summary>
+    public static readonly string[] PedalControlOrder = { "mute", "bypass", "level" };
+
     /// <summary>The keybind action an action block runs (null for a non-Rack type, or one that does its own work).</summary>
     public static string? RackActionOf(string type) => type switch
     {

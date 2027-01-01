@@ -50,6 +50,51 @@ public sealed partial class AppState
             foreach (var id in _rackNext.Keys.Where(k => !live.Contains(k)).ToList()) _rackNext.Remove(id);
         }
         foreach (var id in due) Notify(RunRackTrigger(id));
+        ApplyRackPedals();
+    }
+
+    /// <summary>Sets Mute, Bypass and Level on pedals that a Rack wire drives. Only changes what differs, so an idle rack saves nothing.</summary>
+    private void ApplyRackPedals()
+    {
+        List<PedalSet> sets;
+        lock (_lock)
+        {
+            if (_workspace == null) return;
+            sets = RackGraph.PedalValues(_settings.Graph, _rackCounters);
+            sets = sets.Where(p => PedalDiffers(p)).ToList();
+        }
+        if (sets.Count == 0) return;
+        ApplyAction(null!, x =>
+        {
+            foreach (var p in sets)
+            {
+                if (NodeIn(x, p.NodeId) is not { } n) continue;
+                switch (p.Prop)
+                {
+                    case "mute": n.Muted = p.Value > 0.5; break;
+                    case "bypass": n.Bypass = p.Value > 0.5; break;
+                    case "level":
+                        double lvl = Math.Round(Math.Clamp(p.Value, 0, 1), 3);
+                        n.Fx.Fader.Level = lvl;
+                        if (lvl > 0.001) n.Fx.Fader.LastLevel = lvl;
+                        break;
+                }
+            }
+        });
+    }
+
+    /// <summary>Whether a pedal's current value is different from what the Rack wire sets. Called under the lock.</summary>
+    private bool PedalDiffers(PedalSet p)
+    {
+        var n = _settings.Graph.Nodes.FirstOrDefault(x => x.Id == p.NodeId);
+        if (n == null) return false;
+        return p.Prop switch
+        {
+            "mute" => n.Muted != (p.Value > 0.5),
+            "bypass" => n.Bypass != (p.Value > 0.5),
+            "level" => Math.Abs(n.Fx.Fader.Level - Math.Clamp(p.Value, 0, 1)) > 0.0005,
+            _ => false,
+        };
     }
 
     /// <summary>The blocks changed (a block or wire was added, removed or edited): timers restart with them.</summary>
@@ -60,10 +105,11 @@ public sealed partial class AppState
     {
         List<RackStep> steps;
         lock (_lock) steps = RackGraph.Run(_settings.Graph, triggerId ?? "", _rackCounters);
-        if (steps.Count == 0) return "Nothing is wired from that block yet.";
         var msgs = new List<string>();
         foreach (var step in steps)
             msgs.Add(step.Action != null ? RunAction(step.Action, step.Target) : SetSliderLevel(step.Target, step.Level));
+        ApplyRackPedals();
+        if (msgs.Count == 0) return "Nothing is wired from that block yet.";
         return string.Join(" ", msgs);
     }
 

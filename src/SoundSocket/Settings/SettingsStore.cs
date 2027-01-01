@@ -242,11 +242,13 @@ public sealed class SettingsStore
             if (!byId.TryGetValue(l.From, out var a) || !byId.TryGetValue(l.To, out var b)) continue;
             if (NodeTypes.IsRack(a.Type) || NodeTypes.IsRack(b.Type))
             {
-                // Rack blocks: a wire joins one block's output to an input of another block, and both must agree on the kind
-                // (exec, bool or number). Audio never uses these.
-                if (!NodeTypes.IsRack(a.Type) || !NodeTypes.IsRack(b.Type)) continue;
+                // Rack blocks: a wire joins a block's output to an input socket of another Rack block, or to a control
+                // socket on a pedal (Mute, Bypass, Level). Both ends must agree on the kind (exec, bool or number).
+                // Audio never uses these.
+                if (!NodeTypes.IsRack(a.Type)) continue;
                 if (NodeTypes.RackOutput(a.Type) is not { } kind || l.FromPort != kind) continue;
-                if (l.ToPort == null || !NodeTypes.RackInputs(b.Type).TryGetValue(l.ToPort, out var want) || want != kind) continue;
+                var sockets = NodeTypes.IsRack(b.Type) ? NodeTypes.RackInputs(b.Type) : NodeTypes.PedalInputs(b.Type);
+                if (l.ToPort == null || !sockets.TryGetValue(l.ToPort, out var want) || want != kind) continue;
                 if (kept.Any(k => k.From == l.From && k.To == l.To && k.FromPort == l.FromPort && k.ToPort == l.ToPort)) continue;
                 if (Reaches(kept, l.To, l.From)) continue; // would create a loop
                 kept.Add(l);

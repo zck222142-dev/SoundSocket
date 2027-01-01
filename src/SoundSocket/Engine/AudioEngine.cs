@@ -555,7 +555,9 @@ public sealed class AudioEngine : IDisposable
 
         // Pedals with 2+ wires in mix them on their own clock ("mixing pedals").
         // A Ducker always does, because its trigger comes from a different source.
-        var wiresIn = s.Graph.Links.GroupBy(l => l.To).ToDictionary(g => g.Key, g => g.Count());
+        // Rack wires (logic into a pedal's Mute, Bypass or Level) don't carry sound, so they don't make a mixing pedal.
+        var rackIds = s.Graph.Nodes.Where(n => NodeTypes.IsRack(n.Type)).Select(n => n.Id).ToHashSet();
+        var wiresIn = s.Graph.Links.Where(l => !rackIds.Contains(l.From)).GroupBy(l => l.To).ToDictionary(g => g.Key, g => g.Count());
         bool IsMixing(string id) =>
             (effects.TryGetValue(id, out var e) && NodeTypes.HasSideInput(e.Node.Type))
             || (wiresIn.TryGetValue(id, out var c) && c >= 2);

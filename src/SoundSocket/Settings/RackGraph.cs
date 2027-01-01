@@ -10,6 +10,9 @@ public static class RackCompareOps
     public static string Clean(string? op) => op is Greater or Less or Equal or NotEqual or AtLeast or AtMost ? op : Default;
 }
 
+/// <summary>A value that a Rack wire sets on a pedal: prop is mute, bypass or level. Bool values are 1 or 0.</summary>
+public sealed record PedalSet(string NodeId, string Prop, double Value);
+
 /// <summary>One thing a Rack chain does: run an action on a target, or set a slider to a number.</summary>
 public sealed record RackStep(string? Target, string? Action, double Level = 0);
 
@@ -154,6 +157,28 @@ public static class RackGraph
             NodeTypes.Fader => p.Fx.Fader.Level > 0.001,
             _ => !p.Bypass,
         };
+    }
+
+    /// <summary>
+    /// The values that Rack wires set on pedals: Mute, Bypass and Level. Applied after each chain and on each timer tick.
+    /// </summary>
+    public static List<PedalSet> PedalValues(GraphConfig g, Dictionary<string, double> counters)
+    {
+        var c = Make(g, counters);
+        var result = new List<PedalSet>();
+        var seen = new HashSet<(string, string)>();
+        foreach (var l in g.Links)
+        {
+            if (l.ToPort == null || !c.By.TryGetValue(l.From, out var src) || !NodeTypes.IsRack(src.Type)) continue;
+            if (!c.By.TryGetValue(l.To, out var pedal) || NodeTypes.IsRack(pedal.Type)) continue;
+            if (NodeTypes.RackOutput(src.Type) != l.FromPort) continue;
+            if (!NodeTypes.PedalInputs(pedal.Type).TryGetValue(l.ToPort, out var want) || want != l.FromPort) continue;
+            if (!seen.Add((pedal.Id, l.ToPort))) continue; // the first wire into a socket wins
+            result.Add(l.FromPort == Ports.Num
+                ? new PedalSet(pedal.Id, l.ToPort, NumOut(c, src, 1))
+                : new PedalSet(pedal.Id, l.ToPort, BoolOut(c, src, 1) ? 1 : 0));
+        }
+        return result;
     }
 
     private static bool Compare(double a, double b, string op) => op switch

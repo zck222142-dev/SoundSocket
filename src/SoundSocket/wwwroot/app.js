@@ -213,6 +213,22 @@ const RACK_IN = {
   'rack-not': { a: 'bool' }, 'rack-compare': { a: 'num', b: 'num' }, 'rack-counter': { inc: 'exec', reset: 'exec' },
 };
 const RACK_KIND_WORD = { exec: 'a chain step', bool: 'true or false', num: 'a number' };
+/** Pedal control sockets a Rack wire can drive, stacked on the left edge below the audio input. Mirrors NodeTypes.PedalInputs. */
+const PEDAL_CONTROL = ['mute', 'bypass', 'level'];
+const PEDAL_CONTROL_NAME = { mute: 'Mute', bypass: 'Bypass', level: 'Level' };
+const PEDAL_BYPASS = ['gate', 'eq', 'compressor', 'limiter', 'denoise', 'ducker', 'stereo', 'delay', 'reverb', 'deesser', 'pitch', 'leveler', 'modulation', 'distortion', 'gain', 'spectrum', 'switch', 'fader', 'echocancel'];
+/** Centre height of a pedal control socket: 83 px from the top, then 30 px apart. */
+const pedalControlY = slot => 83 + 30 * PEDAL_CONTROL.indexOf(slot);
+function pedalInputs(type) {
+  if (isRack(type) || !TYPES[type]) return {};
+  const d = { mute: 'bool' };
+  if (PEDAL_BYPASS.includes(type)) d.bypass = 'bool';
+  if (type === 'fader') d.level = 'num';
+  return d;
+}
+/** The sockets a Rack wire can land on for a block, and where each one sits. */
+const socketsOf = type => isRack(type) ? (RACK_IN[type] || {}) : pedalInputs(type);
+const socketY = (type, slot) => isRack(type) ? rackSlotY(type, slot) : pedalControlY(slot);
 const isRackTrigger = type => type === 'rack-key' || type === 'rack-timer';
 const isRack = type => !!RACK_OUT[type] || !!RACK_IN[type];
 const isRackAction = type => ['rack-mute', 'rack-bypass', 'rack-switch', 'rack-record', 'rack-faderup', 'rack-faderdown', 'rack-setslider'].includes(type);
@@ -537,6 +553,13 @@ function nodeEl(n) {
     : n.type === 'echocancel' ? 'Main input: your mic' : 'Drop a wire here' }));
   if (n.type === 'ducker') div.append(el('div', { class: 'port in trig', title: 'Trigger: wire your mic here' }));
   if (n.type === 'echocancel') div.append(el('div', { class: 'port in trig', title: 'Speakers: wire in whatever you send to your speakers (Discord, game, music)' }));
+  // Control sockets: a Rack wire sets Mute, Bypass or Level. Labelled, with the wire colour of the kind they take.
+  Object.entries(pedalInputs(n.type)).forEach(([slot, kind]) => {
+    const port = el('div', { class: `port in rk-${kind} ctl`, title: `${PEDAL_CONTROL_NAME[slot]}: wire a Rack ${kind === 'num' ? 'number' : 'true/false'} here`, 'data-slot': slot },
+      el('span', {}, PEDAL_CONTROL_NAME[slot]));
+    port.style.top = (pedalControlY(slot) - 8) + 'px';
+    div.append(port);
+  });
   if (isFlipFlop(n)) {
     const on1 = n.fx.switch.on;
     div.append(
@@ -1065,7 +1088,7 @@ function startDrag(e, n, div) {
 
 const portPos = (n, out, port) => ({
   x: n.x + (out ? NODE_W + 1 : -1),
-  y: n.y + (out && isFlipFlop(n) ? (port === 'out2' ? 103 : 63) : port === 'side' ? 53 : (!out && isRack(n.type) && port) ? rackSlotY(n.type, port) : 23),
+  y: n.y + (out && isFlipFlop(n) ? (port === 'out2' ? 103 : 63) : port === 'side' ? 53 : (!out && isRack(n.type) && port) ? rackSlotY(n.type, port) : (!out && port && PEDAL_CONTROL.includes(port)) ? pedalControlY(port) : 23),
 });
 function pathD(a, b) {
   const dx = Math.max(60, Math.abs(b.x - a.x) / 2);
@@ -1344,18 +1367,18 @@ function startWire(e, n, fromPort = null) {
     if (!nodeDiv) return;
     const to = nodeById(nodeDiv.dataset.id);
     if (!to || to.id === n.id) return;
-    if (!hasIn(to.type)) { toast('That one has no input. Wires go into pedals (🚪 🎚 🗜 🧱) or destinations (🎧 ⏺).'); return; }
     const fromRack = isRack(n.type), toRack = isRack(to.type);
-    if (fromRack !== toRack) { toast('Rack blocks only wire to other Rack blocks.'); return; }
+    if (!hasIn(to.type) && !(fromRack && Object.keys(pedalInputs(to.type)).length)) { toast('That one has no input. Wires go into pedals (🚪 🎚 🗜 🧱) or destinations (🎧 ⏺).'); return; }
+    if (!fromRack && toRack) { toast('Rack blocks only take wires from other Rack blocks.'); return; }
     if (reaches(to.id, n.id)) { toast('That would make a loop, so it wasn\'t connected.'); return; }
     let rackSocket = null;
     if (fromRack) {
-      // A Rack wire joins the same kind of socket: the nearest one of that kind on the block you drop on.
+      // A Rack wire joins the same kind of socket: the nearest one of that kind on the block (or pedal) you drop on.
       const kind = RACK_OUT[n.type];
-      const socks = Object.entries(RACK_IN[to.type] || {}).filter(([, k]) => k === kind).map(([slot]) => slot);
+      const socks = Object.entries(socketsOf(to.type)).filter(([, k]) => k === kind).map(([slot]) => slot);
       if (!socks.length) { toast(`${TYPES[to.type].label} doesn't take ${RACK_KIND_WORD[kind] || 'that'}.`); return; }
       const localY = toWorld(ev.clientX, ev.clientY).y - to.y;
-      rackSocket = socks.reduce((best, slot) => Math.abs(localY - rackSlotY(to.type, slot)) < Math.abs(localY - rackSlotY(to.type, best)) ? slot : best, socks[0]);
+      rackSocket = socks.reduce((best, slot) => Math.abs(localY - socketY(to.type, slot)) < Math.abs(localY - socketY(to.type, best)) ? slot : best, socks[0]);
     }
     // Ducker: dropping on (or next to) the pink socket wires the trigger.
     let toPort = null;
